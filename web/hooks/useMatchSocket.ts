@@ -51,6 +51,15 @@ export function useMatchSocket({
 
   const connect = useCallback(() => {
     if (unmountedRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setStatus('error');
+      return;
+    }
+
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
 
     if (wsRef.current) {
       wsRef.current.onopen = null;
@@ -97,6 +106,10 @@ export function useMatchSocket({
 
     ws.onclose = () => {
       if (unmountedRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setStatus('error');
+        return;
+      }
       attemptRef.current += 1;
       const delay = Math.min(10000, 1000 * 2 ** Math.min(attemptRef.current - 1, 3));
       setStatus('reconnecting');
@@ -109,8 +122,32 @@ export function useMatchSocket({
   useEffect(() => {
     unmountedRef.current = false;
     connect();
+
+    const handleOffline = () => {
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setStatus('error');
+    };
+
+    const handleOnline = () => {
+      attemptRef.current = 0;
+      connect();
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
     return () => {
       unmountedRef.current = true;
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (wsRef.current) {
         wsRef.current.onclose = null;
