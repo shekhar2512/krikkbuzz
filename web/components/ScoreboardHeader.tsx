@@ -8,6 +8,10 @@ interface ScoreboardHeaderProps {
   latestBall: BallEvent | null;
   recentBalls: BallEvent[];
   connectionStatus: ConnectionStatus;
+  isOnline: boolean;
+  wicketAlertsEnabled: boolean;
+  notificationsSupported: boolean;
+  onToggleWicketAlerts: () => void;
   user: AuthUser | null;
   onOpenAuth: () => void;
   onLogout: () => void;
@@ -43,6 +47,10 @@ export function ScoreboardHeader({
   latestBall,
   recentBalls,
   connectionStatus,
+  isOnline,
+  wicketAlertsEnabled,
+  notificationsSupported,
+  onToggleWicketAlerts,
   user,
   onOpenAuth,
   onLogout,
@@ -78,12 +86,29 @@ export function ScoreboardHeader({
               KRIKBUZZ
             </span>
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPill.bg}`}
-              aria-label={`Connection status: ${statusPill.text}`}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                isOnline ? statusPill.bg : 'bg-slate-700/70 text-slate-200 border-slate-500/50'
+              }`}
+              aria-label={`Connection status: ${isOnline ? statusPill.text : 'OFFLINE'}`}
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${statusPill.dot}`} />
-              {statusPill.text}
+              <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? statusPill.dot : 'bg-slate-400'}`} />
+              {isOnline ? statusPill.text : 'OFFLINE'}
             </span>
+            {notificationsSupported && (
+              <button
+                type="button"
+                onClick={onToggleWicketAlerts}
+                aria-pressed={wicketAlertsEnabled}
+                title="Toggle wicket push notifications"
+                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border transition ${
+                  wicketAlertsEnabled
+                    ? 'bg-amber-400/20 text-amber-200 border-amber-400/50'
+                    : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                {wicketAlertsEnabled ? '🔔 Alerts On' : '🔕 Alerts'}
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

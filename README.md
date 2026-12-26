@@ -107,3 +107,9 @@ npm test
 
 3. **What breaks first at 100,000 concurrent fans, and how do we scale?**
    Single-process WebSocket memory/socket limits and MongoDB read storms when thousands of fans reconnect simultaneously. Fix: run multiple stateless WS gateway nodes behind a load balancer connected via **Redis Pub/Sub** for live fan-out, serve `since=<seq>` replay from a **Redis Sorted Set** cache of recent balls instead of hitting MongoDB per socket, and add MongoDB read replicas.
+
+## Bonus Features Implemented
+
+- **Wicket Push Notifications**: Header toggle (`Alerts`) requests Notification permission and fires browser/Service Worker notifications (`WICKET!`) + in-app alert banner on live wickets (ignoring historical replay balls).
+- **Offline PWA Scorecard**: `web/public/manifest.webmanifest`, `web/public/sw.js` (network-first cache for app shell & `/api/matches`), plus `localStorage` snapshot fallback so the scorecard still loads offline.
+- **Voice "Ask the Match"**: Web Speech API (`SpeechRecognition`) mic input in `AskTab` that auto-submits spoken questions and reads grounded AI answers aloud via `speechSynthesis`.

@@ -36,6 +36,14 @@ const TABS: { key: TabKey; label: string; shortLabel: string }[] = [
 
 const MATCH_ID = 'demo';
 const TOKEN_KEY = 'krikbuzz_token';
+const OFFLINE_CACHE_KEY = 'krikbuzz_offline_snapshot';
+const WICKET_ALERTS_KEY = 'krikbuzz_wicket_alerts';
+
+interface OfflineSnapshot {
+  match: MatchInfo | null;
+  balls: BallEvent[];
+  savedAt: string;
+}
 
 export default function MatchCentrePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
@@ -46,6 +54,11 @@ export default function MatchCentrePage() {
   const [myPredictions, setMyPredictions] = useState<PredictionItem[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+  const [offlineCachedAt, setOfflineCachedAt] = useState<string | null>(null);
+  const [wicketAlertsEnabled, setWicketAlertsEnabled] = useState(false);
+  const [notificationsSupported, setNotificationsSupported] = useState(false);
+  const [wicketBanner, setWicketBanner] = useState<string | null>(null);
 
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -88,7 +101,21 @@ export default function MatchCentrePage() {
       setMatch(demo);
       setChatMessages(chatRes.messages);
       setLeaderboard(lbRes.leaderboard);
+      setOfflineCachedAt(null);
     } catch {
+      const cachedRaw =
+        typeof window !== 'undefined' ? localStorage.getItem(OFFLINE_CACHE_KEY) : null;
+      if (cachedRaw) {
+        try {
+          const cached = JSON.parse(cachedRaw) as OfflineSnapshot;
+          if (cached.match) setMatch(cached.match);
+          if (Array.isArray(cached.balls)) setBalls(cached.balls);
+          setOfflineCachedAt(cached.savedAt);
+          return;
+        } catch {
+          // Fall through to error message
+        }
+      }
       setFeedError('Could not connect to Krikbuzz server. Make sure the backend is running.');
     } finally {
       setLoadingInitial(false);
@@ -96,22 +123,101 @@ export default function MatchCentrePage() {
   }, []);
 
   useEffect(() => {
-    loadInitialData();
-    const saved = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
-    if (saved) {
-      setToken(saved);
-      fetchMe(saved)
-        .then((res) => {
-          setUser(res.user);
-          refreshLeaderboardAndPredictions(saved);
-        })
-        .catch(() => {
-          localStorage.removeItem(TOKEN_KEY);
-          setToken(null);
-          setUser(null);
-        });
+    if (typeof window !== 'undefined') {
+      setIsOnline(navigator.onLine);
+      setNotificationsSupported('Notification' in window);
+      const pref = localStorage.getItem(WICKET_ALERTS_KEY) === 'true';
+      if (pref && 'Notification' in window && Notification.permission === 'granted') {
+        setWicketAlertsEnabled(true);
+      }
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      }
+
+      const handleOnline = () => {
+        setIsOnline(true);
+        setOfflineCachedAt(null);
+        loadInitialData();
+      };
+      const handleOffline = () => {
+        setIsOnline(false);
+      };
+      window.addEventListener('online', handleOnline);
+      window.addEventListener('offline', handleOffline);
+
+      loadInitialData();
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (saved) {
+        setToken(saved);
+        fetchMe(saved)
+          .then((res) => {
+            setUser(res.user);
+            refreshLeaderboardAndPredictions(saved);
+          })
+          .catch(() => {
+            localStorage.removeItem(TOKEN_KEY);
+            setToken(null);
+            setUser(null);
+          });
+      }
+
+      return () => {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      };
     }
+    loadInitialData();
   }, [loadInitialData, refreshLeaderboardAndPredictions]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !match) return;
+    const snapshot: OfflineSnapshot = {
+      match,
+      balls: balls.slice(0, 30),
+      savedAt: new Date().toLocaleTimeString(),
+    };
+    try {
+      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [match, balls]);
+
+  const notifyWicket = useCallback(
+    async (ball: BallEvent) => {
+      const ageMs = Date.now() - new Date(ball.createdAt).getTime();
+      // Only fire notifications for live wickets, not historical replay on load
+      if (ageMs > 20000) return;
+
+      const title = `WICKET! ${ball.batter} OUT`;
+      const body = `${ball.bowler} strikes (${ball.wicketType ?? 'out'}) · ${ball.scorecard.battingTeam} ${ball.scorecard.runs}/${ball.scorecard.wickets} (${ball.scorecard.overs} ov)`;
+
+      setWicketBanner(`${title} — ${body}`);
+      setTimeout(() => setWicketBanner(null), 4500);
+
+      if (!wicketAlertsEnabled || typeof window === 'undefined' || !('Notification' in window)) {
+        return;
+      }
+      if (Notification.permission !== 'granted') return;
+
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification(title, {
+            body,
+            icon: '/icon.svg',
+            tag: `wicket-${ball.seq}`,
+          });
+          return;
+        }
+      } catch {
+        // Fallback to window Notification
+      }
+      new Notification(title, { body, icon: '/icon.svg', tag: `wicket-${ball.seq}` });
+    },
+    [wicketAlertsEnabled]
+  );
 
   const handleBall = useCallback(
     (ball: BallEvent) => {
@@ -119,6 +225,10 @@ export default function MatchCentrePage() {
         if (prev.some((b) => b.seq === ball.seq)) return prev;
         return [ball, ...prev].slice(0, 120);
       });
+
+      if (ball.isWicket) {
+        void notifyWicket(ball);
+      }
 
       setMatch((prev) => {
         if (!prev) return prev;
@@ -145,7 +255,7 @@ export default function MatchCentrePage() {
         };
       });
     },
-    [refreshLeaderboardAndPredictions, token]
+    [notifyWicket, refreshLeaderboardAndPredictions, token]
   );
 
   const handleCommentaryUpdate = useCallback((seq: number, commentary: string) => {
@@ -205,6 +315,24 @@ export default function MatchCentrePage() {
     setMatch(res.match);
   }
 
+  async function handleToggleWicketAlerts() {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (wicketAlertsEnabled) {
+      localStorage.setItem(WICKET_ALERTS_KEY, 'false');
+      setWicketAlertsEnabled(false);
+      return;
+    }
+
+    const perm =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+    if (perm === 'granted') {
+      localStorage.setItem(WICKET_ALERTS_KEY, 'true');
+      setWicketAlertsEnabled(true);
+    }
+  }
+
   const latestBall = balls[0] ?? null;
 
   return (
@@ -214,6 +342,10 @@ export default function MatchCentrePage() {
         latestBall={latestBall}
         recentBalls={balls}
         connectionStatus={connectionStatus}
+        isOnline={isOnline}
+        wicketAlertsEnabled={wicketAlertsEnabled}
+        notificationsSupported={notificationsSupported}
+        onToggleWicketAlerts={handleToggleWicketAlerts}
         user={user}
         onOpenAuth={() => setAuthModalOpen(true)}
         onLogout={handleLogout}
@@ -221,6 +353,25 @@ export default function MatchCentrePage() {
         onTogglePause={handleTogglePause}
         simulating={simulating}
       />
+
+      {(!isOnline || offlineCachedAt) && (
+        <div
+          role="status"
+          className="bg-amber-100 border-b border-amber-300 text-amber-900 text-xs font-medium text-center px-4 py-1.5"
+        >
+          Offline PWA mode — showing cached scorecard
+          {offlineCachedAt ? ` (saved at ${offlineCachedAt})` : ''}.
+        </div>
+      )}
+
+      {wicketBanner && (
+        <div
+          role="alert"
+          className="bg-rose-600 text-white text-xs sm:text-sm font-bold text-center px-4 py-2 shadow-md"
+        >
+          {wicketBanner}
+        </div>
+      )}
 
       {/* Desktop / Tablet Tab Bar */}
       <nav
