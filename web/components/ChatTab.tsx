@@ -11,6 +11,12 @@ interface ChatTabProps {
   user: AuthUser | null;
   token: string | null;
   onOpenAuth: () => void;
+  onMessageSent?: (message: ChatItem) => void;
+}
+
+interface PendingChatItem {
+  tempId: string;
+  text: string;
 }
 
 export function ChatTab({
@@ -20,15 +26,17 @@ export function ChatTab({
   user,
   token,
   onOpenAuth,
+  onMessageSent,
 }: ChatTabProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingItems, setPendingItems] = useState<PendingChatItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  }, [messages.length, pendingItems.length]);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -37,14 +45,21 @@ export function ChatTab({
       return;
     }
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
 
+    const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setSending(true);
     setError(null);
+    setText('');
+    setPendingItems((prev) => [...prev, { tempId, text: trimmed }]);
+
     try {
-      await sendChatMessage(matchId, token, trimmed);
-      setText('');
+      const res = await sendChatMessage(matchId, token, trimmed);
+      setPendingItems((prev) => prev.filter((p) => p.tempId !== tempId));
+      onMessageSent?.(res.message);
     } catch (err) {
+      setPendingItems((prev) => prev.filter((p) => p.tempId !== tempId));
+      setText(trimmed);
       if (err instanceof ApiError) {
         if (err.status === 422) {
           const reason =
@@ -74,31 +89,46 @@ export function ChatTab({
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2" aria-live="polite">
-        {loading && messages.length === 0 ? (
+        {loading && messages.length === 0 && pendingItems.length === 0 ? (
           <p className="text-xs text-slate-500 text-center py-6">Loading fan chat...</p>
-        ) : messages.length === 0 ? (
+        ) : messages.length === 0 && pendingItems.length === 0 ? (
           <p className="text-sm text-slate-500 text-center py-10">
             No messages yet. Start cheering for your team!
           </p>
         ) : (
-          messages.map((m) => {
-            const isMe = m.userId === user?.id;
-            return (
-              <div
-                key={m._id}
-                className={`p-2.5 rounded-lg text-sm max-w-[88%] ${
-                  isMe
-                    ? 'ml-auto bg-emerald-600 text-white'
-                    : 'bg-slate-100 text-slate-900'
-                }`}
-              >
-                <div className={`text-[11px] font-bold mb-0.5 ${isMe ? 'text-emerald-100' : 'text-emerald-700'}`}>
-                  {m.userName}
+          <>
+            {messages.map((m) => {
+              const isMe = m.userId === user?.id;
+              return (
+                <div
+                  key={m._id}
+                  className={`p-2.5 rounded-lg text-sm max-w-[88%] ${
+                    isMe
+                      ? 'ml-auto bg-emerald-600 text-white'
+                      : 'bg-slate-100 text-slate-900'
+                  }`}
+                >
+                  <div className={`text-[11px] font-bold mb-0.5 ${isMe ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                    {m.userName}
+                  </div>
+                  <p className="break-words leading-snug">{m.text}</p>
                 </div>
-                <p className="break-words leading-snug">{m.text}</p>
+              );
+            })}
+            {pendingItems.map((p) => (
+              <div
+                key={p.tempId}
+                className="p-2.5 rounded-lg text-sm max-w-[88%] ml-auto bg-emerald-600/75 text-white border border-emerald-400/50"
+              >
+                <div className="text-[11px] font-bold mb-0.5 text-emerald-100 flex items-center gap-1.5">
+                  <span>{user?.name ?? 'You'}</span>
+                  <span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                  <span className="font-normal text-[10px]">Sending...</span>
+                </div>
+                <p className="break-words leading-snug">{p.text}</p>
               </div>
-            );
-          })
+            ))}
+          </>
         )}
         <div ref={endRef} />
       </div>
@@ -140,7 +170,7 @@ export function ChatTab({
               disabled={sending || !text.trim()}
               className="shrink-0 px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
             >
-              {sending ? '...' : 'Send'}
+              {sending ? 'Sending...' : 'Send'}
             </button>
           </form>
         )}

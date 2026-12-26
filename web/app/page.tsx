@@ -484,6 +484,7 @@ export default function MatchCentrePage() {
               user={user}
               token={token}
               onOpenAuth={() => setAuthModalOpen(true)}
+              onMessageSent={handleChatMessage}
             />
           )}
 
