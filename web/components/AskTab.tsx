@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, askMatch } from '@/lib/api';
 
 interface AskTabProps {
@@ -54,18 +54,23 @@ const SUGGESTIONS = [
   'Who won the toss?',
 ];
 
+const emptySubscribe = () => () => {};
+
 export function AskTab({ matchId }: AskTabProps) {
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<QaTurn[]>([]);
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const speechSupported = useSyncExternalStore(
+    emptySubscribe,
+    () => getSpeechRecognitionCtor() !== null,
+    () => false
+  );
   const [listening, setListening] = useState(false);
   const [speakAnswers, setSpeakAnswers] = useState(true);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   useEffect(() => {
-    setSpeechSupported(getSpeechRecognitionCtor() !== null);
     return () => {
       recognitionRef.current?.stop();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AskTab } from '@/components/AskTab';
 import { AuthModal } from '@/components/AuthModal';
 import { ChatTab } from '@/components/ChatTab';
@@ -45,6 +45,17 @@ interface OfflineSnapshot {
   savedAt: string;
 }
 
+const emptySubscribe = () => () => {};
+
+function subscribeOnlineStatus(callback: () => void) {
+  window.addEventListener('online', callback);
+  window.addEventListener('offline', callback);
+  return () => {
+    window.removeEventListener('online', callback);
+    window.removeEventListener('offline', callback);
+  };
+}
+
 export default function MatchCentrePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
   const [match, setMatch] = useState<MatchInfo | null>(null);
@@ -54,10 +65,18 @@ export default function MatchCentrePage() {
   const [myPredictions, setMyPredictions] = useState<PredictionItem[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [feedError, setFeedError] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(true);
+  const isOnline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    () => navigator.onLine,
+    () => true
+  );
+  const notificationsSupported = useSyncExternalStore(
+    emptySubscribe,
+    () => 'Notification' in window,
+    () => false
+  );
   const [offlineCachedAt, setOfflineCachedAt] = useState<string | null>(null);
   const [wicketAlertsEnabled, setWicketAlertsEnabled] = useState(false);
-  const [notificationsSupported, setNotificationsSupported] = useState(false);
   const [wicketBanner, setWicketBanner] = useState<string | null>(null);
 
   const [token, setToken] = useState<string | null>(null);
@@ -123,30 +142,23 @@ export default function MatchCentrePage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setIsOnline(navigator.onLine);
-      setNotificationsSupported('Notification' in window);
+    if (typeof window === 'undefined') return;
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+
+    const handleOnline = () => {
+      void loadInitialData();
+    };
+    window.addEventListener('online', handleOnline);
+
+    const bootTimer = setTimeout(() => {
       const pref = localStorage.getItem(WICKET_ALERTS_KEY) === 'true';
       if (pref && 'Notification' in window && Notification.permission === 'granted') {
         setWicketAlertsEnabled(true);
       }
-
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-      }
-
-      const handleOnline = () => {
-        setIsOnline(true);
-        setOfflineCachedAt(null);
-        loadInitialData();
-      };
-      const handleOffline = () => {
-        setIsOnline(false);
-      };
-      window.addEventListener('online', handleOnline);
-      window.addEventListener('offline', handleOffline);
-
-      loadInitialData();
+      void loadInitialData();
       const saved = localStorage.getItem(TOKEN_KEY);
       if (saved) {
         setToken(saved);
@@ -161,13 +173,12 @@ export default function MatchCentrePage() {
             setUser(null);
           });
       }
+    }, 0);
 
-      return () => {
-        window.removeEventListener('online', handleOnline);
-        window.removeEventListener('offline', handleOffline);
-      };
-    }
-    loadInitialData();
+    return () => {
+      clearTimeout(bootTimer);
+      window.removeEventListener('online', handleOnline);
+    };
   }, [loadInitialData, refreshLeaderboardAndPredictions]);
 
   useEffect(() => {

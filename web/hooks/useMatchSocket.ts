@@ -36,12 +36,16 @@ export function useMatchSocket({
     onChatMessage,
     onPredictionScored,
   });
-  callbacksRef.current = {
-    onBall,
-    onCommentaryUpdate,
-    onChatMessage,
-    onPredictionScored,
-  };
+  const connectRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    callbacksRef.current = {
+      onBall,
+      onCommentaryUpdate,
+      onChatMessage,
+      onPredictionScored,
+    };
+  }, [onBall, onCommentaryUpdate, onChatMessage, onPredictionScored]);
 
   const setLastSeq = useCallback((seq: number) => {
     if (seq > lastSeqRef.current) {
@@ -114,14 +118,20 @@ export function useMatchSocket({
       const delay = Math.min(10000, 1000 * 2 ** Math.min(attemptRef.current - 1, 3));
       setStatus('reconnecting');
       reconnectTimerRef.current = setTimeout(() => {
-        connect();
+        connectRef.current();
       }, delay);
     };
   }, [matchId]);
 
   useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
+
+  useEffect(() => {
     unmountedRef.current = false;
-    connect();
+    const initTimer = setTimeout(() => {
+      connect();
+    }, 0);
 
     const handleOffline = () => {
       if (reconnectTimerRef.current) {
@@ -146,6 +156,7 @@ export function useMatchSocket({
 
     return () => {
       unmountedRef.current = true;
+      clearTimeout(initTimer);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
