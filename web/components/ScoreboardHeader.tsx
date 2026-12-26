@@ -66,6 +66,7 @@ export function ScoreboardHeader({
     latestBall?.scorecard?.bowlingTeam ??
     (match ? match.teams[match.battingTeamIndex === 0 ? 1 : 0]?.shortName : 'BLR');
   const target = latestBall?.scorecard?.target ?? match?.target ?? null;
+  const matchStatus = latestBall?.scorecard?.status ?? match?.status ?? 'live';
   const resultText = latestBall?.scorecard?.resultText ?? match?.resultText ?? null;
   const innings = latestBall?.scorecard?.innings ?? match?.currentInnings ?? 1;
 
@@ -180,15 +181,17 @@ export function ScoreboardHeader({
                 {score?.runRate?.toFixed(2) ?? '0.00'}
               </span>
             </div>
-            {target !== null && (
+            {innings === 2 && target !== null && (
               <div className="text-amber-300 font-semibold tabular-nums">
                 Target: {target} (Need {Math.max(0, target - (score?.runs ?? 0))})
               </div>
             )}
-            {!target && match?.innings1Score && (
-              <div>1st Inn: {match.innings1Score.runs}/{match.innings1Score.wickets}</div>
+            {innings === 1 && matchStatus === 'innings_break' && target !== null && (
+              <div className="text-amber-300 font-semibold tabular-nums">
+                Innings Break · Target: {target}
+              </div>
             )}
-            {!target && !match?.innings1Score && (
+            {innings === 1 && matchStatus !== 'innings_break' && (
               <div className="text-slate-400">vs {bowlingTeam}</div>
             )}
           </div>
