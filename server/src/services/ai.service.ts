@@ -143,6 +143,49 @@ interface BowlerStat {
   economy: number;
 }
 
+interface ActiveBatterSummary {
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+}
+
+interface ActiveBowlerSummary {
+  name: string;
+  overs: string;
+  runs: number;
+  wickets: number;
+  economy: number;
+}
+
+interface ExtrasBreakdown {
+  total: number;
+  wides: number;
+  noBalls: number;
+  byes: number;
+  legByes: number;
+}
+
+interface FallOfWicketItem {
+  wicket: number;
+  batter: string;
+  runs: number;
+  overs: string;
+}
+
+export interface InningsCardDetails {
+  innings: 1 | 2;
+  battingTeam: string;
+  bowlingTeam: string;
+  batters: BatterStat[];
+  bowlers: BowlerStat[];
+  yetToBat: string[];
+  extras: ExtrasBreakdown;
+  fallOfWickets: FallOfWicketItem[];
+}
+
 export interface MatchFacts {
   matchId: string;
   title: string;
@@ -151,11 +194,15 @@ export interface MatchFacts {
   oversLimit: number;
   currentInnings: 1 | 2;
   target: number | null;
+  runsNeeded: number | null;
+  ballsRemaining: number | null;
+  requiredRunRate: number | null;
   resultText: string | null;
   currentScore: {
     battingTeam: string;
     runs: number;
     wickets: number;
+    legalBalls: number;
     overs: string;
     runRate: number;
   };
@@ -165,6 +212,18 @@ export interface MatchFacts {
     overs: string;
     runRate: number;
   } | null;
+  activePlayers: {
+    striker: ActiveBatterSummary;
+    nonStriker: ActiveBatterSummary;
+    bowler: ActiveBowlerSummary;
+  };
+  squads: Array<{
+    name: string;
+    shortName: string;
+    players: string[];
+    bowlers: string[];
+  }>;
+  inningsCards: InningsCardDetails[];
   totalBallsRecordedInCycle: number;
   batters: BatterStat[];
   bowlers: BowlerStat[];
@@ -192,9 +251,18 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
 
   const batterMap = new Map<string, BatterStat>();
   const bowlerMap = new Map<string, BowlerStat>();
+  const extrasByInnings: Record<1 | 2, ExtrasBreakdown> = {
+    1: { total: 0, wides: 0, noBalls: 0, byes: 0, legByes: 0 },
+    2: { total: 0, wides: 0, noBalls: 0, byes: 0, legByes: 0 },
+  };
+  const fowByInnings: Record<1 | 2, FallOfWicketItem[]> = { 1: [], 2: [] };
+  const battingOrderByInnings: Record<1 | 2, string[]> = { 1: [], 2: [] };
 
   for (const b of balls) {
     const batKey = `${b.innings}:${b.batter}`;
+    if (!batterMap.has(batKey)) {
+      battingOrderByInnings[b.innings].push(b.batter);
+    }
     const bat = batterMap.get(batKey) ?? {
       name: b.batter,
       innings: b.innings,
@@ -216,9 +284,24 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
     if (b.isWicket) {
       bat.isOut = true;
       bat.dismissal = `${b.wicketType ?? 'out'} b ${b.bowler}`;
+      fowByInnings[b.innings].push({
+        wicket: b.scorecard.wickets,
+        batter: b.batter,
+        runs: b.scorecard.runs,
+        overs: b.scorecard.overs,
+      });
     }
     bat.strikeRate = bat.balls > 0 ? Number(((bat.runs / bat.balls) * 100).toFixed(1)) : 0;
     batterMap.set(batKey, bat);
+
+    if (b.extras > 0) {
+      const ex = extrasByInnings[b.innings];
+      ex.total += b.extras;
+      if (b.extraType === 'wide') ex.wides += b.extras;
+      else if (b.extraType === 'no_ball') ex.noBalls += b.extras;
+      else if (b.extraType === 'bye') ex.byes += b.extras;
+      else if (b.extraType === 'leg_bye') ex.legByes += b.extras;
+    }
 
     const bowlKey = `${b.innings}:${b.bowler}`;
     const bowl = bowlerMap.get(bowlKey) ?? {
@@ -245,6 +328,81 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
   const batters = [...batterMap.values()].sort((a, b) => b.runs - a.runs || a.balls - b.balls);
   const bowlers = [...bowlerMap.values()].sort((a, b) => b.wickets - a.wickets || a.economy - b.economy);
   const battingTeam = match.teams[match.battingTeamIndex] ?? match.teams[0];
+  const bowlingTeam = match.teams[match.battingTeamIndex === 0 ? 1 : 0] ?? match.teams[1];
+
+  const strikerName = battingTeam.batters[match.strikerIndex] ?? 'Striker';
+  const nonStrikerName = battingTeam.batters[match.nonStrikerIndex] ?? 'Non-Striker';
+  const bowlerName =
+    bowlingTeam.bowlers[match.bowlerIndex % bowlingTeam.bowlers.length] ?? 'Bowler';
+
+  const strikerStat = batterMap.get(`${match.currentInnings}:${strikerName}`);
+  const nonStrikerStat = batterMap.get(`${match.currentInnings}:${nonStrikerName}`);
+  const bowlerStat = bowlerMap.get(`${match.currentInnings}:${bowlerName}`);
+
+  const runsNeeded =
+    match.currentInnings === 2 && match.target !== null
+      ? Math.max(0, match.target - match.currentScore.runs)
+      : null;
+  const ballsRemaining =
+    match.currentInnings === 2 && match.target !== null
+      ? Math.max(0, match.oversLimit * 6 - match.currentScore.legalBalls)
+      : null;
+  const requiredRunRate =
+    runsNeeded !== null && ballsRemaining !== null
+      ? ballsRemaining > 0
+        ? Number((runsNeeded / (ballsRemaining / 6)).toFixed(2))
+        : runsNeeded === 0
+          ? 0
+          : null
+      : null;
+
+  const buildInningsCard = (inn: 1 | 2): InningsCardDetails => {
+    const batTeam = match.teams[inn === 1 ? 0 : 1] ?? match.teams[0];
+    const bowlTeam = match.teams[inn === 1 ? 1 : 0] ?? match.teams[1];
+    const order = battingOrderByInnings[inn];
+    const innBatters = order
+      .map((name) => batterMap.get(`${inn}:${name}`))
+      .filter((x): x is BatterStat => Boolean(x));
+
+    // Include active striker/non-striker at crease even if 0 balls faced yet
+    if (inn === match.currentInnings && match.status !== 'innings_break') {
+      for (const activeName of [strikerName, nonStrikerName]) {
+        if (!innBatters.some((b) => b.name === activeName)) {
+          innBatters.push({
+            name: activeName,
+            innings: inn,
+            runs: 0,
+            balls: 0,
+            fours: 0,
+            sixes: 0,
+            strikeRate: 0,
+            isOut: false,
+            dismissal: null,
+          });
+        }
+      }
+    }
+
+    const battedNames = new Set(innBatters.map((b) => b.name));
+    const yetToBat = batTeam.batters.filter((name) => !battedNames.has(name));
+    const innBowlers = [...bowlerMap.values()].filter((b) => b.innings === inn);
+
+    return {
+      innings: inn,
+      battingTeam: batTeam.name,
+      bowlingTeam: bowlTeam.name,
+      batters: innBatters,
+      bowlers: innBowlers,
+      yetToBat,
+      extras: extrasByInnings[inn],
+      fallOfWickets: fowByInnings[inn],
+    };
+  };
+
+  const inningsCards: InningsCardDetails[] = [buildInningsCard(1)];
+  if (match.currentInnings === 2 || balls.some((b) => b.innings === 2)) {
+    inningsCards.push(buildInningsCard(2));
+  }
 
   const last6Balls = balls.slice(-6).map((b) => ({
     seq: b.seq,
@@ -265,11 +423,15 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
     oversLimit: match.oversLimit,
     currentInnings: match.currentInnings,
     target: match.target,
+    runsNeeded,
+    ballsRemaining,
+    requiredRunRate,
     resultText: match.resultText,
     currentScore: {
       battingTeam: battingTeam.name,
       runs: match.currentScore.runs,
       wickets: match.currentScore.wickets,
+      legalBalls: match.currentScore.legalBalls,
       overs: match.currentScore.overs,
       runRate: match.currentScore.runRate,
     },
@@ -281,6 +443,38 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
           runRate: match.innings1Score.runRate,
         }
       : null,
+    activePlayers: {
+      striker: {
+        name: strikerName,
+        runs: strikerStat?.runs ?? 0,
+        balls: strikerStat?.balls ?? 0,
+        fours: strikerStat?.fours ?? 0,
+        sixes: strikerStat?.sixes ?? 0,
+        strikeRate: strikerStat?.strikeRate ?? 0,
+      },
+      nonStriker: {
+        name: nonStrikerName,
+        runs: nonStrikerStat?.runs ?? 0,
+        balls: nonStrikerStat?.balls ?? 0,
+        fours: nonStrikerStat?.fours ?? 0,
+        sixes: nonStrikerStat?.sixes ?? 0,
+        strikeRate: nonStrikerStat?.strikeRate ?? 0,
+      },
+      bowler: {
+        name: bowlerName,
+        overs: bowlerStat?.overs ?? '0.0',
+        runs: bowlerStat?.runs ?? 0,
+        wickets: bowlerStat?.wickets ?? 0,
+        economy: bowlerStat?.economy ?? 0,
+      },
+    },
+    squads: match.teams.map((t) => ({
+      name: t.name,
+      shortName: t.shortName,
+      players: t.batters,
+      bowlers: t.bowlers,
+    })),
+    inningsCards,
     totalBallsRecordedInCycle: balls.length,
     batters,
     bowlers,

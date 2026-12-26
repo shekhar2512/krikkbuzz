@@ -1,10 +1,11 @@
 'use client';
 
 import type { ConnectionStatus } from '@/hooks/useMatchSocket';
-import type { AuthUser, BallEvent, MatchInfo } from '@/lib/types';
+import type { AuthUser, BallEvent, MatchInfo, MatchScorecard } from '@/lib/types';
 
 interface ScoreboardHeaderProps {
   match: MatchInfo | null;
+  scorecard: MatchScorecard | null;
   latestBall: BallEvent | null;
   recentBalls: BallEvent[];
   connectionStatus: ConnectionStatus;
@@ -44,6 +45,7 @@ function getBallBadgeStyle(ball: BallEvent): { label: string; className: string 
 
 export function ScoreboardHeader({
   match,
+  scorecard,
   latestBall,
   recentBalls,
   connectionStatus,
@@ -69,6 +71,25 @@ export function ScoreboardHeader({
   const matchStatus = latestBall?.scorecard?.status ?? match?.status ?? 'live';
   const resultText = latestBall?.scorecard?.resultText ?? match?.resultText ?? null;
   const innings = latestBall?.scorecard?.innings ?? match?.currentInnings ?? 1;
+
+  const oversLimit = match?.oversLimit ?? scorecard?.oversLimit ?? 10;
+  const legalBalls = score?.legalBalls ?? 0;
+  const runsNeeded =
+    innings === 2 && target !== null ? Math.max(0, target - (score?.runs ?? 0)) : null;
+  const ballsRemaining =
+    innings === 2 && target !== null ? Math.max(0, oversLimit * 6 - legalBalls) : null;
+  const requiredRunRate =
+    runsNeeded !== null && ballsRemaining !== null
+      ? ballsRemaining > 0
+        ? (runsNeeded / (ballsRemaining / 6)).toFixed(2)
+        : runsNeeded === 0
+          ? '0.00'
+          : '—'
+      : null;
+
+  const activeStriker = scorecard?.activePlayers.striker;
+  const activeNonStriker = scorecard?.activePlayers.nonStriker;
+  const activeBowler = scorecard?.activePlayers.bowler;
 
   const statusPill = {
     live: { text: 'LIVE', dot: 'bg-emerald-400 animate-pulse', bg: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' },
@@ -180,10 +201,19 @@ export function ScoreboardHeader({
               <span className="font-bold text-white tabular-nums">
                 {score?.runRate?.toFixed(2) ?? '0.00'}
               </span>
+              {innings === 2 && requiredRunRate !== null && (
+                <>
+                  <span className="mx-1.5 text-slate-500">·</span>
+                  RRR:{' '}
+                  <span className="font-bold text-amber-300 tabular-nums">
+                    {requiredRunRate}
+                  </span>
+                </>
+              )}
             </div>
-            {innings === 2 && target !== null && (
+            {innings === 2 && target !== null && runsNeeded !== null && ballsRemaining !== null && (
               <div className="text-amber-300 font-semibold tabular-nums">
-                Target: {target} (Need {Math.max(0, target - (score?.runs ?? 0))})
+                Target {target} · Need {runsNeeded} off {ballsRemaining}b
               </div>
             )}
             {innings === 1 && matchStatus === 'innings_break' && target !== null && (
@@ -203,14 +233,30 @@ export function ScoreboardHeader({
           </div>
         )}
 
-        {/* Active players + last 6 balls */}
+        {/* Active players (striker, non-striker, bowler) + last 6 balls */}
         <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="text-slate-300 truncate">
-            {latestBall ? (
+          <div className="text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+            {activeStriker ? (
+              <>
+                <span className="text-white font-semibold tabular-nums">
+                  {activeStriker.name}* {activeStriker.runs}({activeStriker.balls})
+                </span>
+                {activeNonStriker && (
+                  <span className="text-slate-300 tabular-nums">
+                    · {activeNonStriker.name} {activeNonStriker.runs}({activeNonStriker.balls})
+                  </span>
+                )}
+                {activeBowler && (
+                  <span className="text-emerald-300 tabular-nums">
+                    | {activeBowler.name} {activeBowler.wickets}/{activeBowler.runs} ({activeBowler.overs})
+                  </span>
+                )}
+              </>
+            ) : latestBall ? (
               <>
                 <span className="text-white font-semibold">{latestBall.batter}*</span>
-                <span className="mx-1.5 text-slate-500">|</span>
-                <span>{latestBall.bowler}</span>
+                <span className="text-slate-300">· {latestBall.nonStriker}</span>
+                <span className="text-emerald-300">| {latestBall.bowler}</span>
               </>
             ) : (
               <span>Waiting for first ball...</span>

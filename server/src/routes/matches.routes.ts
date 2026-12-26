@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Ball } from '../db/models/Ball.js';
 import { Match } from '../db/models/Match.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
+import { computeMatchFacts } from '../services/ai.service.js';
 import type { SimulatedBallOverride } from '../services/cricket.service.js';
 import { emitNextBall } from '../services/simulator.service.js';
 import type { ExtraType } from '../utils/cricket.js';
@@ -29,6 +30,16 @@ matchesRouter.get('/:id', async (req, res) => {
     return;
   }
   res.json({ match });
+});
+
+matchesRouter.get('/:id/scorecard', async (req, res) => {
+  const matchId = String(req.params.id);
+  const scorecard = await computeMatchFacts(matchId);
+  if (!scorecard) {
+    res.status(404).json({ error: 'Match not found' });
+    return;
+  }
+  res.json({ scorecard });
 });
 
 matchesRouter.get('/:id/balls', async (req, res) => {

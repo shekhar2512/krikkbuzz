@@ -114,3 +114,93 @@ export interface ChatItem {
   text: string;
   createdAt: string;
 }
+
+export interface BatterStat {
+  name: string;
+  innings: 1 | 2;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  isOut: boolean;
+  dismissal: string | null;
+}
+
+export interface BowlerStat {
+  name: string;
+  innings: 1 | 2;
+  legalBalls: number;
+  overs: string;
+  runs: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface InningsCardDetails {
+  innings: 1 | 2;
+  battingTeam: string;
+  bowlingTeam: string;
+  batters: BatterStat[];
+  bowlers: BowlerStat[];
+  yetToBat: string[];
+  extras: {
+    total: number;
+    wides: number;
+    noBalls: number;
+    byes: number;
+    legByes: number;
+  };
+  fallOfWickets: Array<{
+    wicket: number;
+    batter: string;
+    runs: number;
+    overs: string;
+  }>;
+}
+
+export interface MatchScorecard {
+  matchId: string;
+  title: string;
+  status: string;
+  cycle: number;
+  oversLimit: number;
+  currentInnings: 1 | 2;
+  target: number | null;
+  runsNeeded: number | null;
+  ballsRemaining: number | null;
+  requiredRunRate: number | null;
+  resultText: string | null;
+  activePlayers: {
+    striker: {
+      name: string;
+      runs: number;
+      balls: number;
+      fours: number;
+      sixes: number;
+      strikeRate: number;
+    };
+    nonStriker: {
+      name: string;
+      runs: number;
+      balls: number;
+      fours: number;
+      sixes: number;
+      strikeRate: number;
+    };
+    bowler: {
+      name: string;
+      overs: string;
+      runs: number;
+      wickets: number;
+      economy: number;
+    };
+  };
+  squads: Array<{
+    name: string;
+    shortName: string;
+    players: string[];
+    bowlers: string[];
+  }>;
+  inningsCards: InningsCardDetails[];
+}

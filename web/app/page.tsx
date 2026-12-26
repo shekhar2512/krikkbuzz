@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AskTab } from '@/components/AskTab';
 import { AuthModal } from '@/components/AuthModal';
 import { ChatTab } from '@/components/ChatTab';
 import { LiveFeedTab } from '@/components/LiveFeedTab';
 import { PredictTab } from '@/components/PredictTab';
 import { ScoreboardHeader } from '@/components/ScoreboardHeader';
+import { ScorecardTab } from '@/components/ScorecardTab';
 import { useMatchSocket } from '@/hooks/useMatchSocket';
 import {
   fetchChatMessages,
@@ -14,6 +15,7 @@ import {
   fetchMatches,
   fetchMe,
   fetchMyPredictions,
+  fetchScorecard,
   simulateMatch,
 } from '@/lib/api';
 import type {
@@ -23,13 +25,15 @@ import type {
   InningsSummary,
   LeaderboardEntry,
   MatchInfo,
+  MatchScorecard,
   PredictionItem,
 } from '@/lib/types';
 
-type TabKey = 'feed' | 'predict' | 'chat' | 'ask';
+type TabKey = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask';
 
 const TABS: { key: TabKey; label: string; shortLabel: string }[] = [
   { key: 'feed', label: 'Live Feed', shortLabel: 'Live' },
+  { key: 'scorecard', label: 'Scorecard & XI', shortLabel: 'Scorecard' },
   { key: 'predict', label: 'Predict & Board', shortLabel: 'Predict' },
   { key: 'chat', label: 'Fan Chat', shortLabel: 'Chat' },
   { key: 'ask', label: 'Ask AI', shortLabel: 'Ask AI' },
@@ -42,6 +46,7 @@ const WICKET_ALERTS_KEY = 'krikbuzz_wicket_alerts';
 
 interface OfflineSnapshot {
   match: MatchInfo | null;
+  scorecard: MatchScorecard | null;
   balls: BallEvent[];
   savedAt: string;
 }
@@ -60,6 +65,7 @@ function subscribeOnlineStatus(callback: () => void) {
 export default function MatchCentrePage() {
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
   const [match, setMatch] = useState<MatchInfo | null>(null);
+  const [scorecard, setScorecard] = useState<MatchScorecard | null>(null);
   const [balls, setBalls] = useState<BallEvent[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatItem[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
@@ -84,6 +90,16 @@ export default function MatchCentrePage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [simulating, setSimulating] = useState(false);
+  const scorecardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleScorecardRefresh = useCallback(() => {
+    if (scorecardTimerRef.current) clearTimeout(scorecardTimerRef.current);
+    scorecardTimerRef.current = setTimeout(() => {
+      fetchScorecard(MATCH_ID)
+        .then((res) => setScorecard(res.scorecard))
+        .catch(() => undefined);
+    }, 150);
+  }, []);
 
   const refreshLeaderboardAndPredictions = useCallback(
     async (activeToken: string | null) => {
@@ -112,13 +128,15 @@ export default function MatchCentrePage() {
     setLoadingInitial(true);
     setFeedError(null);
     try {
-      const [matchRes, chatRes, lbRes] = await Promise.all([
+      const [matchRes, scorecardRes, chatRes, lbRes] = await Promise.all([
         fetchMatches(),
+        fetchScorecard(MATCH_ID),
         fetchChatMessages(MATCH_ID),
         fetchLeaderboard(MATCH_ID),
       ]);
       const demo = matchRes.matches.find((m) => m._id === MATCH_ID) ?? matchRes.matches[0] ?? null;
       setMatch(demo);
+      setScorecard(scorecardRes.scorecard);
       setChatMessages(chatRes.messages);
       setLeaderboard(lbRes.leaderboard);
       setOfflineCachedAt(null);
@@ -129,6 +147,7 @@ export default function MatchCentrePage() {
         try {
           const cached = JSON.parse(cachedRaw) as OfflineSnapshot;
           if (cached.match) setMatch(cached.match);
+          if (cached.scorecard) setScorecard(cached.scorecard);
           if (Array.isArray(cached.balls)) setBalls(cached.balls);
           setOfflineCachedAt(cached.savedAt);
           return;
@@ -186,6 +205,7 @@ export default function MatchCentrePage() {
     if (typeof window === 'undefined' || !match) return;
     const snapshot: OfflineSnapshot = {
       match,
+      scorecard,
       balls: balls.slice(0, 30),
       savedAt: new Date().toLocaleTimeString(),
     };
@@ -194,7 +214,7 @@ export default function MatchCentrePage() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [match, balls]);
+  }, [match, scorecard, balls]);
 
   const notifyWicket = useCallback(
     async (ball: BallEvent) => {
@@ -241,6 +261,7 @@ export default function MatchCentrePage() {
       if (ball.isWicket) {
         void notifyWicket(ball);
       }
+      scheduleScorecardRefresh();
 
       setMatch((prev) => {
         if (!prev) return prev;
@@ -268,7 +289,7 @@ export default function MatchCentrePage() {
         };
       });
     },
-    [notifyWicket, refreshLeaderboardAndPredictions, token]
+    [notifyWicket, refreshLeaderboardAndPredictions, scheduleScorecardRefresh, token]
   );
 
   const handleCommentaryUpdate = useCallback((seq: number, commentary: string) => {
@@ -362,6 +383,7 @@ export default function MatchCentrePage() {
     <div className="min-h-screen flex flex-col pb-20 sm:pb-8">
       <ScoreboardHeader
         match={match}
+        scorecard={scorecard}
         latestBall={latestBall}
         recentBalls={balls}
         connectionStatus={connectionStatus}
@@ -437,6 +459,10 @@ export default function MatchCentrePage() {
             />
           )}
 
+          {activeTab === 'scorecard' && (
+            <ScorecardTab scorecard={scorecard} loading={loadingInitial} />
+          )}
+
           {activeTab === 'predict' && (
             <PredictTab
               match={match}
@@ -470,7 +496,7 @@ export default function MatchCentrePage() {
         aria-label="Mobile navigation"
         className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg"
       >
-        <div className="grid grid-cols-4" role="tablist">
+        <div className="grid grid-cols-5" role="tablist">
           {TABS.map((t) => {
             const selected = activeTab === t.key;
             return (

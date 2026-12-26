@@ -357,4 +357,26 @@ describe('Krikbuzz Live Contract & Feature Suite', () => {
     expect(demo.inningsSummaries[0].innings).toBe(1);
     expect(demo.inningsSummaries[0].highlights).toHaveLength(3);
   });
+
+  it('Scorecard: returns 2nd innings RRR, active striker/non-striker/bowler, batters, bowlers, and squads', async () => {
+    // Bowl 1st ball of 2nd innings
+    const ballRes = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ batterRuns: 4, extraType: 'none', isWicket: false });
+    expect(ballRes.status).toBe(201);
+    expect(ballRes.body.ball.innings).toBe(2);
+
+    const scRes = await request(app).get('/api/matches/demo/scorecard');
+    expect(scRes.status).toBe(200);
+    const sc = scRes.body.scorecard;
+    expect(sc.currentInnings).toBe(2);
+    expect(sc.requiredRunRate).toBeTypeOf('number');
+    expect(sc.activePlayers.striker.name).toBe('V. Kohli');
+    expect(sc.activePlayers.nonStriker.name).toBe('F. du Plessis');
+    expect(sc.activePlayers.bowler.name).toBe('J. Bumrah');
+    expect(sc.squads).toHaveLength(2);
+    expect(sc.squads[0].players).toHaveLength(11);
+    expect(sc.inningsCards).toHaveLength(2);
+  });
 });

@@ -4,6 +4,7 @@ import type {
   ChatItem,
   LeaderboardEntry,
   MatchInfo,
+  MatchScorecard,
   PredictionItem,
   RunsBucket,
 } from './types';
@@ -75,6 +76,10 @@ export function fetchMe(token: string) {
 
 export function fetchMatches() {
   return request<{ matches: MatchInfo[] }>('/api/matches');
+}
+
+export function fetchScorecard(matchId: string) {
+  return request<{ scorecard: MatchScorecard }>(`/api/matches/${matchId}/scorecard`);
 }
 
 export function fetchBallsSince(matchId: string, since = 0) {
