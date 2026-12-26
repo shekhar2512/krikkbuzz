@@ -4,6 +4,22 @@ A mobile-first real-time cricket match centre with a live ball simulator, gaples
 
 - **Live Web App (Vercel):** https://krikkbuzz-rho.vercel.app
 - **Live API & WebSocket (Render):** https://krikkbuzz-p8rh.onrender.com/api/health (`wss://krikkbuzz-p8rh.onrender.com/ws`)
+- **Architecture & Trade-offs:** See [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+## Feature Status
+
+| ID | Feature | Status | Notes |
+| --- | --- | --- | --- |
+| M1 | Auth & Server Role Enforcement (`fan` / `admin`) | Done | JWT Bearer auth, bcrypt, public signup forced to `fan` |
+| M2 | Live Feed, Sequenced Balls & Accurate Scorecard | Done | Legal-ball overs, run rate, RRR, active batters/bowler |
+| M3 | Real-Time WebSockets (`<1s` 50+ clients) & Replay | Done | Native `ws` `/ws?matchId=&since=` with gapless buffer |
+| M4 | Over Predictions, Locking & Live Leaderboard | Done | `0-5`/`6-10`/`11+`, unique index, 10/3/0 scoring |
+| M5 | Real-Time Fan Chat, Rate Limit & Moderation | Done | `5/10s` (`429`) + Gemini moderation (`422`) |
+| M6 | Non-Blocking AI Commentary & Grounded Ask AI | Done | Async ball commentary + DB-only stats Q&A with refusals |
+| M7 | Mobile-First UI, A11y, Tests & Docs | Done | Responsive bottom nav, Vitest suite (15/15), `README` & `ARCHITECTURE` |
+| G1 | 2-Instance WebSocket Scaling via Redis Pub/Sub | Done | `ioredis` fan-out + atomic Lua leader lock (`g1-pubsub.test.ts`) |
+| G2 | AI Innings Summary (3 Highlights) | Done | Auto-generated on innings end & pushed via WS |
+| Bonus | Wicket Alerts, Offline PWA Scorecard, Voice Ask | Done | SW + `localStorage` offline cache, Notification API, Web Speech |
 
 ## Highlights & Features Implemented
 
@@ -100,6 +116,20 @@ npm run dev
 ```
 
 Open **http://localhost:3000**.
+
+## Test Logins & Accounts
+
+- **Fan Account**: Sign up directly in the UI (**Sign in → Sign Up**) or via `POST /api/auth/signup` (`role: "fan"` is always enforced by the server).
+- **Admin Account (Seeded on Startup)**: Configured via `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `server/.env` (default local seed: `admin@krikbuzz.live` / `Admin@12345`) to unlock `+1 Ball`, `Pause`/`Resume`, and `POST /api/matches/:id/simulate`.
+
+## AI Usage Log
+
+| Feature | Model (`@google/genai`) | Input Grounding & Guardrails | Latency / Quota Handling |
+| --- | --- | --- | --- |
+| Live Ball Commentary (`M6a`) | `gemini-3.5-flash-lite` | Receives only single-ball JSON (batter, bowler, runs, extras, wicket, score); forbidden from inventing field positions or shot details | Detached async after `broadcastBall()`; only runs when `getConnectedClientCount > 0` |
+| Chat Moderation (`M5`) | `gemini-3.5-flash-lite` | Strict JSON classifier `{"allowed": boolean, "reason": string}` blocking slurs/harassment/profanity with `HTTP 422` | Fast local blocklist pre-check + `7s` timeout fallback |
+| Grounded Ask the Match (`M6b`) | `gemini-3.6-flash` | Server pre-computes deterministic `MATCH_FACTS` JSON from MongoDB `balls`; prompt forbids external stats & enforces refusal on missing data | `7s` timeout + deterministic stats fallback (`topScorer`, `topWicketTaker`, `score`) |
+| Innings Summary (`G2`) | `gemini-3.6-flash` | Receives completed `INNINGS_FACTS` JSON; outputs 3 highlights (`max 18 words` each) strictly from recorded players/runs | Detached async on `inningsEnded` + deterministic 3-highlight fallback |
 
 ## Running Automated Tests
 
