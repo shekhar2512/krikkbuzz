@@ -6,6 +6,17 @@ import { calcRunRate, formatOvers } from '../utils/cricket.js';
 
 let client: GoogleGenAI | null = null;
 
+const GEMINI_TIMEOUT_MS = 7000;
+
+function withTimeout<T>(promise: Promise<T>, ms = GEMINI_TIMEOUT_MS): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`Gemini timeout after ${ms}ms`)), ms)
+    ),
+  ]);
+}
+
 function getAiClient(): GoogleGenAI | null {
   if (!env.GEMINI_API_KEY) return null;
   if (!client) {
@@ -51,18 +62,20 @@ export async function moderateChatMessage(text: string): Promise<ModerationResul
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: `Classify this live cricket fan chat message:\n"""${trimmed}"""`,
-      config: {
-        responseMimeType: 'application/json',
-        systemInstruction:
-          'You are a strict chat moderator for a public live cricket fan room. ' +
-          'Block hate speech, slurs, profanity, harassment, personal attacks, threats, or sexually explicit content. ' +
-          'Allow normal sports excitement, cheering, and mild criticism of plays (e.g. "terrible shot", "what a drop"). ' +
-          'Respond ONLY with JSON: {"allowed": boolean, "reason": string}.',
-      },
-    });
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents: `Classify this live cricket fan chat message:\n"""${trimmed}"""`,
+        config: {
+          responseMimeType: 'application/json',
+          systemInstruction:
+            'You are a strict chat moderator for a public live cricket fan room. ' +
+            'Block hate speech, slurs, profanity, harassment, personal attacks, threats, or sexually explicit content. ' +
+            'Allow normal sports excitement, cheering, and mild criticism of plays (e.g. "terrible shot", "what a drop"). ' +
+            'Respond ONLY with JSON: {"allowed": boolean, "reason": string}.',
+        },
+      })
+    );
 
     const raw = response.text?.trim();
     if (!raw) return { allowed: true, reason: 'ok' };
@@ -485,7 +498,10 @@ export async function computeMatchFacts(matchId: string): Promise<MatchFacts | n
 }
 
 function deterministicFallbackAnswer(facts: MatchFacts, question: string): string {
-  const q = question.toLowerCase();
+  const q = question.trim().toLowerCase();
+  if (/^(hi+|hello+|hey+|hei+|namaste|hola)[!.\s]*$/i.test(q)) {
+    return `Hi! ${facts.currentScore.battingTeam} is ${facts.currentScore.runs}/${facts.currentScore.wickets} (${facts.currentScore.overs} ov). Ask me about top scorers, bowlers, target, or recent balls!`;
+  }
   if (q.includes('top scorer') || q.includes('most runs') || q.includes('highest')) {
     if (!facts.topScorer) return 'No batting stats are available yet in the current match.';
     const t = facts.topScorer;
@@ -513,24 +529,30 @@ export async function answerMatchQuestion(matchId: string, question: string): Pr
     return 'No balls have been recorded yet in this match cycle, so there are no match stats available to answer this question.';
   }
 
+  if (/^(hi+|hello+|hey+|hei+|namaste|hola)[!.\s]*$/i.test(question.trim())) {
+    return deterministicFallbackAnswer(facts, question);
+  }
+
   const ai = getAiClient();
   if (!ai) {
     return deterministicFallbackAnswer(facts, question);
   }
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: `MATCH_FACTS:\n${JSON.stringify(facts)}\n\nQUESTION: ${question.trim()}`,
-      config: {
-        maxOutputTokens: 220,
-        systemInstruction:
-          'You are Krikbuzz Live Match Analyst. Answer the user question strictly and ONLY from the provided MATCH_FACTS JSON. ' +
-          'NEVER invent, guess, estimate, or pull numbers/players from outside knowledge (such as career averages, toss winner, weather, venue, or future predictions). ' +
-          'Every stat, score, or player name you output must exist in MATCH_FACTS. ' +
-          'If the MATCH_FACTS JSON does not contain enough data to answer the question, explicitly refuse by stating that the stored match data does not have that information.',
-      },
-    });
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.6-flash',
+        contents: `MATCH_FACTS:\n${JSON.stringify(facts)}\n\nQUESTION: ${question.trim()}`,
+        config: {
+          maxOutputTokens: 220,
+          systemInstruction:
+            'You are Krikbuzz Live Match Analyst. Answer the user question strictly and ONLY from the provided MATCH_FACTS JSON. ' +
+            'NEVER invent, guess, estimate, or pull numbers/players from outside knowledge (such as career averages, toss winner, weather, venue, or future predictions). ' +
+            'Every stat, score, or player name you output must exist in MATCH_FACTS. ' +
+            'If the MATCH_FACTS JSON does not contain enough data to answer the question, explicitly refuse by stating that the stored match data does not have that information.',
+        },
+      })
+    );
 
     const answer = response.text?.trim();
     if (answer) return answer;
