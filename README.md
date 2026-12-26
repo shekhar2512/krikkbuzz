@@ -6,7 +6,7 @@ A mobile-first real-time cricket match centre with a live ball simulator, gaples
 - **Live API & WebSocket (Render):** https://krikkbuzz-p8rh.onrender.com/api/health (`wss://krikkbuzz-p8rh.onrender.com/ws`)
 - **Architecture & Trade-offs:** See [ARCHITECTURE.md](./ARCHITECTURE.md)
 
-## Feature Status
+## Feature Status :
 
 | ID | Feature | Status | Notes |
 | --- | --- | --- | --- |
