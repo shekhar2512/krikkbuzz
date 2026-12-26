@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { Match } from '../db/models/Match.js';
 import {
   ensureDemoMatch,
@@ -5,6 +6,7 @@ import {
   type RecordedBallResult,
   type SimulatedBallOverride,
 } from './cricket.service.js';
+import type { PubSubBus } from './pubsub.service.js';
 
 type BallListener = (result: RecordedBallResult) => void | Promise<void>;
 
@@ -29,14 +31,27 @@ export async function emitNextBall(
   return result;
 }
 
-export async function startDemoSimulator(intervalMs = 2500): Promise<void> {
+export async function startDemoSimulator(
+  intervalMs = 2500,
+  bus?: PubSubBus
+): Promise<void> {
   await ensureDemoMatch();
+  if (!env.ENABLE_SIMULATOR) {
+    console.log('Demo simulator disabled via ENABLE_SIMULATOR=false');
+    return;
+  }
   if (timer) return;
 
   timer = setInterval(async () => {
     if (isTicking) return;
     isTicking = true;
     try {
+      // In multi-instance mode with Redis, only the elected leader generates balls
+      if (bus?.acquireLeaderLock) {
+        const isLeader = await bus.acquireLeaderLock('krikbuzz:sim:demo:lock', intervalMs * 3);
+        if (!isLeader) return;
+      }
+
       const match = await Match.findById('demo').select('paused').lean();
       if (match && !match.paused) {
         await emitNextBall('demo');

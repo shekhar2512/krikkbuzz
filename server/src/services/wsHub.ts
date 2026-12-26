@@ -2,6 +2,7 @@ import type http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Ball, type IBall } from '../db/models/Ball.js';
 import { Match } from '../db/models/Match.js';
+import type { PubSubBus } from './pubsub.service.js';
 
 export interface BallWsPayload {
   type: 'ball';
@@ -35,9 +36,9 @@ interface ClientState {
   isAlive: boolean;
 }
 
-const rooms = new Map<string, Set<ClientState>>();
-
-export function formatBallMessage(ball: IBall | (Record<string, unknown> & { seq: number })): BallWsPayload {
+export function formatBallMessage(
+  ball: IBall | (Record<string, unknown> & { seq: number })
+): BallWsPayload {
   const b = ball as IBall;
   return {
     type: 'ball',
@@ -63,176 +64,245 @@ export function formatBallMessage(ball: IBall | (Record<string, unknown> & { seq
   };
 }
 
-function addClientToRoom(matchId: string, client: ClientState): void {
-  let set = rooms.get(matchId);
-  if (!set) {
-    set = new Set<ClientState>();
-    rooms.set(matchId, set);
-  }
-  set.add(client);
-}
+export function createWebSocketHub(initialBus?: PubSubBus) {
+  const rooms = new Map<string, Set<ClientState>>();
+  let bus: PubSubBus | undefined;
 
-function removeClientFromRoom(client: ClientState): void {
-  const set = rooms.get(client.matchId);
-  if (!set) return;
-  set.delete(client);
-  if (set.size === 0) {
-    rooms.delete(client.matchId);
-  }
-}
-
-export function broadcastBall(ball: IBall): void {
-  const set = rooms.get(ball.matchId);
-  if (!set || set.size === 0) return;
-
-  const payload = formatBallMessage(ball);
-  const serialized = JSON.stringify(payload);
-
-  for (const client of set) {
-    if (client.ws.readyState !== WebSocket.OPEN) continue;
-
-    if (client.replaying) {
-      client.pendingLive.push(payload);
-      continue;
+  function addClientToRoom(matchId: string, client: ClientState): void {
+    let set = rooms.get(matchId);
+    if (!set) {
+      set = new Set<ClientState>();
+      rooms.set(matchId, set);
     }
+    set.add(client);
+  }
 
-    if (payload.seq > client.lastSentSeq) {
-      client.ws.send(serialized);
-      client.lastSentSeq = payload.seq;
+  function removeClientFromRoom(client: ClientState): void {
+    const set = rooms.get(client.matchId);
+    if (!set) return;
+    set.delete(client);
+    if (set.size === 0) {
+      rooms.delete(client.matchId);
     }
   }
-}
 
-export function broadcastMatchEvent(matchId: string, event: Record<string, unknown>): void {
-  const set = rooms.get(matchId);
-  if (!set || set.size === 0) return;
+  function deliverLocalBall(payload: BallWsPayload): void {
+    const set = rooms.get(payload.matchId);
+    if (!set || set.size === 0) return;
 
-  const serialized = JSON.stringify(event);
-  for (const client of set) {
-    if (client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(serialized);
+    const serialized = JSON.stringify(payload);
+    for (const client of set) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+
+      if (client.replaying) {
+        client.pendingLive.push(payload);
+        continue;
+      }
+
+      if (payload.seq > client.lastSentSeq) {
+        client.ws.send(serialized);
+        client.lastSentSeq = payload.seq;
+      }
     }
   }
-}
 
-export function getConnectedClientCount(matchId?: string): number {
-  if (matchId) return rooms.get(matchId)?.size ?? 0;
-  let total = 0;
-  for (const set of rooms.values()) total += set.size;
-  return total;
-}
+  function deliverLocalEvent(matchId: string, event: Record<string, unknown>): void {
+    const set = rooms.get(matchId);
+    if (!set || set.size === 0) return;
 
-export function attachWebSocketHub(server: http.Server): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
-
-  server.on('upgrade', (req, socket, head) => {
-    const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-    if (reqUrl.pathname !== '/ws') {
-      socket.destroy();
-      return;
+    const serialized = JSON.stringify(event);
+    for (const client of set) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(serialized);
+      }
     }
+  }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, reqUrl);
+  function setBus(nextBus: PubSubBus): void {
+    bus = nextBus;
+    nextBus.subscribe((wire) => {
+      // Skip messages originated on this same instance (already delivered locally)
+      if (wire.originId === nextBus.instanceId) return;
+      if (wire.kind === 'ball') {
+        deliverLocalBall(wire.payload as BallWsPayload);
+      } else if (wire.kind === 'event') {
+        deliverLocalEvent(wire.matchId, wire.payload as Record<string, unknown>);
+      }
     });
-  });
+  }
 
-  wss.on('connection', async (ws: WebSocket, reqUrl: URL) => {
-    const matchId = reqUrl.searchParams.get('matchId')?.trim() || 'demo';
-    const rawSince = reqUrl.searchParams.get('since');
-    const since = rawSince === null || rawSince === '' ? 0 : Number(rawSince);
+  if (initialBus) {
+    setBus(initialBus);
+  }
 
-    if (!Number.isInteger(since) || since < 0) {
-      ws.close(1008, 'Invalid since sequence number');
-      return;
+  function broadcastBall(ball: IBall): void {
+    const payload = formatBallMessage(ball);
+    deliverLocalBall(payload);
+    if (bus) {
+      void bus.publish({ kind: 'ball', matchId: ball.matchId, payload }).catch((err) => {
+        console.warn('PubSub ball publish failed:', err);
+      });
     }
+  }
 
-    const matchExists = await Match.exists({ _id: matchId });
-    if (!matchExists) {
-      ws.close(1008, 'Match not found');
-      return;
+  function broadcastMatchEvent(matchId: string, event: Record<string, unknown>): void {
+    deliverLocalEvent(matchId, event);
+    if (bus) {
+      void bus.publish({ kind: 'event', matchId, payload: event }).catch((err) => {
+        console.warn('PubSub event publish failed:', err);
+      });
     }
+  }
 
-    const client: ClientState = {
-      ws,
-      matchId,
-      replaying: true,
-      pendingLive: [],
-      lastSentSeq: since,
-      isAlive: true,
-    };
+  function getConnectedClientCount(matchId?: string): number {
+    if (matchId) return rooms.get(matchId)?.size ?? 0;
+    let total = 0;
+    for (const set of rooms.values()) total += set.size;
+    return total;
+  }
 
-    // Register BEFORE DB query so live balls arriving mid-replay are buffered
-    addClientToRoom(matchId, client);
+  function attachToServer(server: http.Server): WebSocketServer {
+    const wss = new WebSocketServer({ noServer: true });
 
-    ws.on('pong', () => {
-      client.isAlive = true;
-    });
-
-    ws.on('close', () => {
-      removeClientFromRoom(client);
-    });
-
-    ws.on('error', () => {
-      removeClientFromRoom(client);
-    });
-
-    try {
-      const missedBalls = await Ball.find({ matchId, seq: { $gt: since } })
-        .sort({ seq: 1 })
-        .lean();
-
-      if (ws.readyState !== WebSocket.OPEN) {
-        removeClientFromRoom(client);
+    server.on('upgrade', (req, socket, head) => {
+      const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      if (reqUrl.pathname !== '/ws') {
+        socket.destroy();
         return;
       }
 
-      for (const b of missedBalls) {
-        const msg = formatBallMessage(b as unknown as IBall);
-        ws.send(JSON.stringify(msg));
-        client.lastSentSeq = msg.seq;
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, reqUrl);
+      });
+    });
+
+    wss.on('connection', async (ws: WebSocket, reqUrl: URL) => {
+      const matchId = reqUrl.searchParams.get('matchId')?.trim() || 'demo';
+      const rawSince = reqUrl.searchParams.get('since');
+      const since = rawSince === null || rawSince === '' ? 0 : Number(rawSince);
+
+      if (!Number.isInteger(since) || since < 0) {
+        ws.close(1008, 'Invalid since sequence number');
+        return;
       }
 
-      // Drain live balls that arrived during replay, deduplicating by seq
-      client.pendingLive.sort((a, b) => a.seq - b.seq);
-      for (const liveMsg of client.pendingLive) {
-        if (ws.readyState !== WebSocket.OPEN) break;
-        if (liveMsg.seq > client.lastSentSeq) {
-          ws.send(JSON.stringify(liveMsg));
-          client.lastSentSeq = liveMsg.seq;
-        }
+      const matchExists = await Match.exists({ _id: matchId });
+      if (!matchExists) {
+        ws.close(1008, 'Match not found');
+        return;
       }
 
-      client.pendingLive = [];
-      client.replaying = false;
-    } catch (err) {
-      console.error('WS replay error:', err);
-      removeClientFromRoom(client);
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close(1011, 'Failed to replay balls');
-      }
-    }
-  });
+      const client: ClientState = {
+        ws,
+        matchId,
+        replaying: true,
+        pendingLive: [],
+        lastSentSeq: since,
+        isAlive: true,
+      };
 
-  const heartbeat = setInterval(() => {
-    for (const set of rooms.values()) {
-      for (const client of set) {
-        if (!client.isAlive) {
-          client.ws.terminate();
+      // Register BEFORE DB query so live balls arriving mid-replay are buffered
+      addClientToRoom(matchId, client);
+
+      ws.on('pong', () => {
+        client.isAlive = true;
+      });
+
+      ws.on('close', () => {
+        removeClientFromRoom(client);
+      });
+
+      ws.on('error', () => {
+        removeClientFromRoom(client);
+      });
+
+      try {
+        const missedBalls = await Ball.find({ matchId, seq: { $gt: since } })
+          .sort({ seq: 1 })
+          .lean();
+
+        if (ws.readyState !== WebSocket.OPEN) {
           removeClientFromRoom(client);
-          continue;
+          return;
         }
-        client.isAlive = false;
-        if (client.ws.readyState === WebSocket.OPEN) {
-          client.ws.ping();
+
+        for (const b of missedBalls) {
+          const msg = formatBallMessage(b as unknown as IBall);
+          ws.send(JSON.stringify(msg));
+          client.lastSentSeq = msg.seq;
+        }
+
+        // Drain live balls that arrived during replay, deduplicating by seq
+        client.pendingLive.sort((a, b) => a.seq - b.seq);
+        for (const liveMsg of client.pendingLive) {
+          if (ws.readyState !== WebSocket.OPEN) break;
+          if (liveMsg.seq > client.lastSentSeq) {
+            ws.send(JSON.stringify(liveMsg));
+            client.lastSentSeq = liveMsg.seq;
+          }
+        }
+
+        client.pendingLive = [];
+        client.replaying = false;
+      } catch (err) {
+        console.error('WS replay error:', err);
+        removeClientFromRoom(client);
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.close(1011, 'Failed to replay balls');
         }
       }
-    }
-  }, 30000);
+    });
 
-  wss.on('close', () => {
-    clearInterval(heartbeat);
-  });
+    const heartbeat = setInterval(() => {
+      for (const set of rooms.values()) {
+        for (const client of set) {
+          if (!client.isAlive) {
+            client.ws.terminate();
+            removeClientFromRoom(client);
+            continue;
+          }
+          client.isAlive = false;
+          if (client.ws.readyState === WebSocket.OPEN) {
+            client.ws.ping();
+          }
+        }
+      }
+    }, 30000);
 
-  return wss;
+    wss.on('close', () => {
+      clearInterval(heartbeat);
+    });
+
+    return wss;
+  }
+
+  return {
+    setBus,
+    attachToServer,
+    broadcastBall,
+    broadcastMatchEvent,
+    getConnectedClientCount,
+  };
+}
+
+const defaultHub = createWebSocketHub();
+
+export function configureWebSocketBus(bus: PubSubBus): void {
+  defaultHub.setBus(bus);
+}
+
+export function attachWebSocketHub(server: http.Server): WebSocketServer {
+  return defaultHub.attachToServer(server);
+}
+
+export function broadcastBall(ball: IBall): void {
+  defaultHub.broadcastBall(ball);
+}
+
+export function broadcastMatchEvent(matchId: string, event: Record<string, unknown>): void {
+  defaultHub.broadcastMatchEvent(matchId, event);
+}
+
+export function getConnectedClientCount(matchId?: string): number {
+  return defaultHub.getConnectedClientCount(matchId);
 }

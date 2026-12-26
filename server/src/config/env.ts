@@ -18,4 +18,6 @@ export const env = {
   ADMIN_EMAIL: process.env.ADMIN_EMAIL?.trim().toLowerCase() || 'admin@krikbuzz.live',
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD?.trim() || 'Admin@12345',
   CLIENT_ORIGIN: process.env.CLIENT_ORIGIN?.trim() || 'http://localhost:3000',
+  REDIS_URL: process.env.REDIS_URL?.trim() || '',
+  ENABLE_SIMULATOR: process.env.ENABLE_SIMULATOR?.trim() !== 'false',
 };

@@ -21,6 +21,7 @@ A mobile-first real-time cricket match centre with a live ball simulator, gaples
 - **Full Scorecard & Playing XI Tab (`GET /api/matches/:id/scorecard`)**: Innings 1 & 2 batting cards (`R`, `B`, `4s`, `6s`, `SR`, dismissals), bowling figures (`O`, `R`, `W`, `Econ`), **Extras** (`wd`, `nb`, `b`, `lb`), **Yet to Bat**, **Fall of Wickets**, and full **11-player Squads** for both teams.
 
 ### Good-to-Have & Bonus Features
+- **Multi-Instance WebSocket Scaling with Redis Pub/Sub (G1)**: `ioredis` pub/sub adapter (`REDIS_URL` optional) syncs ball & match events across 2+ backend instances with zero duplicate local deliveries, plus an atomic Redis Lua leader lock so only one instance ticks the `demo` simulator.
 - **AI Innings Summary (G2)**: Automatically generates 3 grounded highlights when an innings ends, persists them on the match document, broadcasts via WebSocket (`innings_summary`), and renders an Innings Highlights card in the Live Feed.
 - **Wicket Push Notifications**: Header toggle (`Alerts`) requests Notification permission and fires browser/Service Worker notifications (`WICKET!`) + in-app alert banner on live wickets (ignoring historical replay balls).
 - **Offline PWA Scorecard**: `web/public/manifest.webmanifest`, `web/public/sw.js` (network-first cache for app shell & `/api/matches`), plus `localStorage` snapshot fallback (including scorecard & squads) so the scorecard still loads offline.
@@ -31,6 +32,7 @@ A mobile-first real-time cricket match centre with a live ball simulator, gaples
 - **Frontend (`web/`)**: Next.js (App Router, TypeScript, Tailwind CSS)
 - **Backend (`server/`)**: Node.js, Express 5, native WebSockets (`ws`), TypeScript
 - **Database**: MongoDB (Mongoose)
+- **Pub/Sub Scaling (Optional G1)**: Redis (`ioredis`) for multi-instance WebSocket fan-out & simulator leader election
 - **AI**: Google Gemini (`@google/genai` — `gemini-3.5-flash-lite` for commentary/moderation, `gemini-3.6-flash` for grounded Q&A)
 
 ## Project Structure
@@ -66,6 +68,9 @@ GEMINI_API_KEY=<your-gemini-api-key>
 ADMIN_EMAIL=admin@krikbuzz.live
 ADMIN_PASSWORD=Admin@12345
 CLIENT_ORIGIN=http://localhost:3000
+# Optional (G1 multi-instance WebSocket scaling):
+REDIS_URL=rediss://<user>:<pass>@<upstash-host>:6379
+ENABLE_SIMULATOR=true
 ```
 
 Install, build, and start:
@@ -98,7 +103,7 @@ Open **http://localhost:3000**.
 
 ## Running Automated Tests
 
-Tests use `mongodb-memory-server` and run completely isolated from Atlas/external APIs (14/14 unit, contract, 50-client WS, replay, moderation, AI grounding, G2 summary & scorecard tests passing):
+Tests use `mongodb-memory-server` and run completely isolated from Atlas/external APIs (15/15 unit, contract, 50-client WS, replay, predictions, moderation, AI grounding, G1 2-instance Pub/Sub, G2 summary & scorecard tests passing):
 
 ```bash
 cd server

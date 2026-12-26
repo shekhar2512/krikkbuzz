@@ -6,17 +6,30 @@ import { connectDB } from './db/connect.js';
 import { generateBallCommentary, generateInningsSummary } from './services/ai.service.js';
 import { seedAdminUser } from './services/auth.service.js';
 import { scoreOverPredictions } from './services/prediction.service.js';
+import { createRedisPubSubBus, type PubSubBus } from './services/pubsub.service.js';
 import { onBallRecorded, startDemoSimulator } from './services/simulator.service.js';
 import {
   attachWebSocketHub,
   broadcastBall,
   broadcastMatchEvent,
+  configureWebSocketBus,
   getConnectedClientCount,
 } from './services/wsHub.js';
 
 async function main() {
   await connectDB();
   await seedAdminUser();
+
+  let bus: PubSubBus | undefined;
+  if (env.REDIS_URL) {
+    try {
+      bus = await createRedisPubSubBus(env.REDIS_URL);
+      configureWebSocketBus(bus);
+      console.log(`Redis Pub/Sub connected (instance ${bus.instanceId})`);
+    } catch (err) {
+      console.warn('Redis Pub/Sub unavailable, running single-instance hub:', err);
+    }
+  }
 
   const app = createApp();
   const server = http.createServer(app);
@@ -90,7 +103,7 @@ async function main() {
     console.log(`Krikbuzz server running on http://localhost:${env.PORT}`);
   });
 
-  await startDemoSimulator(2500);
+  await startDemoSimulator(2500, bus);
 }
 
 main().catch((err) => {
