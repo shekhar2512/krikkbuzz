@@ -2,6 +2,9 @@
 
 A mobile-first real-time cricket match centre with a live ball simulator, gapless WebSocket catch-up replay, full innings scorecard & Playing XI, over predictions & leaderboard, AI-moderated fan chat, and grounded AI commentary, innings summaries & voice Q&A.
 
+- **Live Web App (Vercel):** https://krikkbuzz-rho.vercel.app
+- **Live API & WebSocket (Render):** https://krikkbuzz-p8rh.onrender.com/api/health (`wss://krikkbuzz-p8rh.onrender.com/ws`)
+
 ## Highlights & Features Implemented
 
 ### Core Match Centre (M1–M7)
