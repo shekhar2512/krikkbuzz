@@ -99,7 +99,7 @@ export function ScoreboardHeader({
   }[connectionStatus];
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 text-white shadow-lg border-b border-emerald-800/40">
+    <header className="sticky top-0 z-30 w-full overflow-hidden bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 text-white shadow-lg border-b border-emerald-800/40">
       <div className="max-w-3xl mx-auto px-3 py-2 sm:px-4 sm:py-3">
         {/* Top bar */}
         <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
@@ -180,52 +180,48 @@ export function ScoreboardHeader({
         </div>
 
         {/* Main Score */}
-        <div className="flex items-end justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[11px] sm:text-xs text-slate-300 font-medium truncate">
-              {match?.title ?? 'Loading match...'} · Inn {innings}
-            </p>
-            <div className="flex items-baseline gap-2 mt-0.5" aria-live="polite">
-              <span className="text-xl sm:text-3xl font-black tracking-tight tabular-nums">
-                {battingTeam} {score ? `${score.runs}/${score.wickets}` : '0/0'}
-              </span>
-              <span className="text-xs sm:text-base font-semibold text-emerald-300 tabular-nums">
-                ({score?.overs ?? '0.0'} ov)
-              </span>
-            </div>
+        <p className="text-[11px] sm:text-xs text-slate-300 font-medium truncate">
+          {match?.title ?? 'Loading match...'} · Inn {innings}
+        </p>
+        <div className="flex items-baseline justify-between gap-2 mt-0.5">
+          <div className="flex items-baseline gap-2 min-w-0" aria-live="polite">
+            <span className="text-xl sm:text-3xl font-black tracking-tight tabular-nums whitespace-nowrap">
+              {battingTeam} {score ? `${score.runs}/${score.wickets}` : '0/0'}
+            </span>
+            <span className="text-xs sm:text-base font-semibold text-emerald-300 tabular-nums whitespace-nowrap">
+              ({score?.overs ?? '0.0'} ov)
+            </span>
           </div>
 
-          <div className="text-right text-xs text-slate-300 space-y-0.5 shrink-0">
-            <div>
+          <div className="text-right text-xs text-slate-300 shrink-0 whitespace-nowrap">
+            <span>
               CRR:{' '}
               <span className="font-bold text-white tabular-nums">
                 {score?.runRate?.toFixed(2) ?? '0.00'}
               </span>
-              {innings === 2 && requiredRunRate !== null && (
-                <>
-                  <span className="mx-1.5 text-slate-500">·</span>
-                  RRR:{' '}
-                  <span className="font-bold text-amber-300 tabular-nums">
-                    {requiredRunRate}
-                  </span>
-                </>
-              )}
-            </div>
-            {innings === 2 && target !== null && runsNeeded !== null && ballsRemaining !== null && (
-              <div className="text-amber-300 font-semibold tabular-nums">
-                Target {target} · Need {runsNeeded} off {ballsRemaining}b
-              </div>
-            )}
-            {innings === 1 && matchStatus === 'innings_break' && target !== null && (
-              <div className="text-amber-300 font-semibold tabular-nums">
-                Innings Break · Target: {target}
-              </div>
-            )}
+            </span>
             {innings === 1 && matchStatus !== 'innings_break' && (
-              <div className="text-slate-400">vs {bowlingTeam}</div>
+              <span className="hidden sm:inline text-slate-400"> · vs {bowlingTeam}</span>
             )}
           </div>
         </div>
+
+        {/* 2nd Innings Target / RRR or Innings Break strip (full width, never clips on mobile) */}
+        {innings === 2 && target !== null && runsNeeded !== null && ballsRemaining !== null && (
+          <div className="mt-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[11px] sm:text-xs font-semibold flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 tabular-nums">
+            <span>
+              Target {target} · Need {runsNeeded} off {ballsRemaining}b
+            </span>
+            {requiredRunRate !== null && (
+              <span className="text-amber-300 font-bold">RRR: {requiredRunRate}</span>
+            )}
+          </div>
+        )}
+        {innings === 1 && matchStatus === 'innings_break' && target !== null && (
+          <div className="mt-1.5 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[11px] sm:text-xs font-semibold tabular-nums">
+            Innings Break · Target for {bowlingTeam}: {target}
+          </div>
+        )}
 
         {resultText && (
           <div className="mt-2 px-2.5 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">
