@@ -20,6 +20,7 @@ import type {
   AuthUser,
   BallEvent,
   ChatItem,
+  InningsSummary,
   LeaderboardEntry,
   MatchInfo,
   PredictionItem,
@@ -254,6 +255,7 @@ export default function MatchCentrePage() {
           currentInnings: ball.scorecard.innings,
           battingTeamIndex: ball.scorecard.innings === 1 ? 0 : 1,
           status: ball.scorecard.status as MatchInfo['status'],
+          inningsSummaries: cycleChanged ? [] : prev.inningsSummaries,
           target: ball.scorecard.target,
           resultText: ball.scorecard.resultText,
           currentScore: {
@@ -286,6 +288,15 @@ export default function MatchCentrePage() {
     refreshLeaderboardAndPredictions(token);
   }, [refreshLeaderboardAndPredictions, token]);
 
+  const handleInningsSummary = useCallback((summary: InningsSummary) => {
+    setMatch((prev) => {
+      if (!prev) return prev;
+      const existing = prev.inningsSummaries ?? [];
+      if (existing.some((s) => s.innings === summary.innings)) return prev;
+      return { ...prev, inningsSummaries: [...existing, summary] };
+    });
+  }, []);
+
   const { status: connectionStatus } = useMatchSocket({
     matchId: MATCH_ID,
     initialSince: 0,
@@ -293,6 +304,7 @@ export default function MatchCentrePage() {
     onCommentaryUpdate: handleCommentaryUpdate,
     onChatMessage: handleChatMessage,
     onPredictionScored: handlePredictionScored,
+    onInningsSummary: handleInningsSummary,
   });
 
   function handleAuthSuccess(newToken: string, newUser: AuthUser) {
@@ -418,6 +430,7 @@ export default function MatchCentrePage() {
           {activeTab === 'feed' && (
             <LiveFeedTab
               balls={balls}
+              inningsSummaries={match?.inningsSummaries ?? []}
               loading={loadingInitial}
               error={feedError}
               onRetry={loadInitialData}

@@ -1,9 +1,10 @@
 'use client';
 
-import type { BallEvent } from '@/lib/types';
+import type { BallEvent, InningsSummary } from '@/lib/types';
 
 interface LiveFeedTabProps {
   balls: BallEvent[];
+  inningsSummaries?: InningsSummary[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -28,7 +29,13 @@ function getOutcomeBadge(ball: BallEvent) {
   return { text: String(ball.runs), cls: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100' };
 }
 
-export function LiveFeedTab({ balls, loading, error, onRetry }: LiveFeedTabProps) {
+export function LiveFeedTab({
+  balls,
+  inningsSummaries = [],
+  loading,
+  error,
+  onRetry,
+}: LiveFeedTabProps) {
   if (loading && balls.length === 0) {
     return (
       <div className="space-y-3" aria-busy="true" aria-label="Loading ball-by-ball feed">
@@ -66,7 +73,32 @@ export function LiveFeedTab({ balls, loading, error, onRetry }: LiveFeedTabProps
   }
 
   return (
-    <div className="space-y-2.5" aria-live="polite">
+    <div className="space-y-3" aria-live="polite">
+      {inningsSummaries.length > 0 && (
+        <div className="space-y-2">
+          {inningsSummaries.map((summary) => (
+            <section
+              key={summary.innings}
+              className="p-4 rounded-xl bg-gradient-to-br from-emerald-950 to-slate-900 text-white border border-emerald-700/50 shadow-sm"
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h2 className="text-sm font-bold text-emerald-300">
+                  Innings {summary.innings} AI Highlights · {summary.battingTeam}
+                </h2>
+                <span className="text-xs font-bold tabular-nums text-amber-300">
+                  {summary.runs}/{summary.wickets} ({summary.overs} ov)
+                </span>
+              </div>
+              <ul className="space-y-1 text-xs text-slate-200 list-disc pl-4">
+                {summary.highlights.map((h, i) => (
+                  <li key={i}>{h}</li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
       {balls.map((ball) => {
         const badge = getOutcomeBadge(ball);
         const highlight =

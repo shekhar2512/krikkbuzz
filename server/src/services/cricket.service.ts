@@ -19,6 +19,7 @@ export interface RecordedBallResult {
   ball: IBall;
   match: IMatch;
   overCompleted: boolean;
+  inningsEnded: boolean;
   completedOverNumber: number;
   completedInnings: 1 | 2;
   completedCycle: number;
@@ -130,6 +131,7 @@ export function recordNextBall(
       match.battingTeamIndex = 0;
       match.currentScore = { runs: 0, wickets: 0, legalBalls: 0, overs: '0.0', runRate: 0 };
       match.innings1Score = null;
+      match.inningsSummaries = [];
       match.target = null;
       match.resultText = null;
       match.strikerIndex = 0;
@@ -274,6 +276,7 @@ export function recordNextBall(
       ball,
       match,
       overCompleted: overEndedByBalls || inningsEnded,
+      inningsEnded,
       completedOverNumber: over,
       completedInnings: innings,
       completedCycle: cycle,

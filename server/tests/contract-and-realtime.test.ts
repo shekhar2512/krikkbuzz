@@ -24,6 +24,7 @@ beforeAll(async () => {
 
   const { createApp } = await import('../src/app.js');
   const { seedAdminUser } = await import('../src/services/auth.service.js');
+  const { generateInningsSummary } = await import('../src/services/ai.service.js');
   const { ensureDemoMatch } = await import('../src/services/cricket.service.js');
   const { scoreOverPredictions } = await import('../src/services/prediction.service.js');
   const { onBallRecorded } = await import('../src/services/simulator.service.js');
@@ -39,7 +40,7 @@ beforeAll(async () => {
   httpServer = http.createServer(app);
   attachWebSocketHub(httpServer);
 
-  onBallRecorded(async ({ ball, overCompleted, completedOverNumber, completedInnings, completedCycle }) => {
+  onBallRecorded(async ({ ball, overCompleted, inningsEnded, completedOverNumber, completedInnings, completedCycle }) => {
     broadcastBall(ball);
     if (overCompleted) {
       const scored = await scoreOverPredictions({
@@ -57,6 +58,21 @@ beforeAll(async () => {
         actualRuns: scored.actualRuns,
         actualBucket: scored.actualBucket,
       });
+    }
+    if (inningsEnded) {
+      const summary = await generateInningsSummary(
+        ball.matchId,
+        completedCycle,
+        completedInnings
+      );
+      if (summary) {
+        broadcastMatchEvent(ball.matchId, {
+          type: 'innings_summary',
+          matchId: ball.matchId,
+          cycle: completedCycle,
+          summary,
+        });
+      }
     }
   });
 
@@ -319,5 +335,26 @@ describe('Krikbuzz Live Contract & Feature Suite', () => {
       .send({ question: 'Who won the toss?' });
     expect(refuseRes.status).toBe(200);
     expect(refuseRes.body.answer.toLowerCase()).toContain('cannot answer');
+  });
+
+  it('G2: generates 3 grounded highlights when an innings ends', async () => {
+    // End innings 1 by taking the remaining 9 wickets (1 already fell in M2)
+    for (let i = 0; i < 9; i++) {
+      const res = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ batterRuns: 0, extraType: 'none', isWicket: true, wicketType: 'caught' });
+      expect(res.status).toBe(201);
+    }
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    const matchesRes = await request(app).get('/api/matches');
+    expect(matchesRes.status).toBe(200);
+    const demo = matchesRes.body.matches.find((m: { _id: string }) => m._id === 'demo');
+    expect(demo.status).toBe('innings_break');
+    expect(demo.inningsSummaries).toHaveLength(1);
+    expect(demo.inningsSummaries[0].innings).toBe(1);
+    expect(demo.inningsSummaries[0].highlights).toHaveLength(3);
   });
 });

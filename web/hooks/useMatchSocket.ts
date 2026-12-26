@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WS_BASE } from '@/lib/api';
-import type { BallEvent, ChatItem } from '@/lib/types';
+import type { BallEvent, ChatItem, InningsSummary } from '@/lib/types';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'error';
 
@@ -13,6 +13,7 @@ interface UseMatchSocketOptions {
   onCommentaryUpdate: (seq: number, commentary: string) => void;
   onChatMessage: (message: ChatItem) => void;
   onPredictionScored: () => void;
+  onInningsSummary?: (summary: InningsSummary) => void;
 }
 
 export function useMatchSocket({
@@ -22,6 +23,7 @@ export function useMatchSocket({
   onCommentaryUpdate,
   onChatMessage,
   onPredictionScored,
+  onInningsSummary,
 }: UseMatchSocketOptions) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const lastSeqRef = useRef<number>(initialSince);
@@ -35,6 +37,7 @@ export function useMatchSocket({
     onCommentaryUpdate,
     onChatMessage,
     onPredictionScored,
+    onInningsSummary,
   });
   const connectRef = useRef<() => void>(() => {});
 
@@ -44,8 +47,9 @@ export function useMatchSocket({
       onCommentaryUpdate,
       onChatMessage,
       onPredictionScored,
+      onInningsSummary,
     };
-  }, [onBall, onCommentaryUpdate, onChatMessage, onPredictionScored]);
+  }, [onBall, onCommentaryUpdate, onChatMessage, onPredictionScored, onInningsSummary]);
 
   const setLastSeq = useCallback((seq: number) => {
     if (seq > lastSeqRef.current) {
@@ -98,6 +102,8 @@ export function useMatchSocket({
           callbacksRef.current.onChatMessage(data.message as ChatItem);
         } else if (data?.type === 'prediction_scored') {
           callbacksRef.current.onPredictionScored();
+        } else if (data?.type === 'innings_summary' && data.summary) {
+          callbacksRef.current.onInningsSummary?.(data.summary as InningsSummary);
         }
       } catch {
         // Ignore malformed payloads

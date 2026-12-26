@@ -23,6 +23,16 @@ export interface TeamInfo {
   bowlers: string[];
 }
 
+export interface InningsSummary {
+  innings: 1 | 2;
+  battingTeam: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  highlights: string[];
+  createdAt?: string;
+}
+
 export interface MatchInfo {
   _id: string;
   title: string;
@@ -35,6 +45,7 @@ export interface MatchInfo {
   teams: [TeamInfo, TeamInfo];
   currentScore: ScoreSummary;
   innings1Score: ScoreSummary | null;
+  inningsSummaries?: InningsSummary[];
   target: number | null;
   resultText: string | null;
   paused: boolean;

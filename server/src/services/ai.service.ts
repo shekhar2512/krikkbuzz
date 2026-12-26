@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../config/env.js';
 import { Ball, type IBall } from '../db/models/Ball.js';
-import { Match } from '../db/models/Match.js';
+import { Match, type InningsSummary } from '../db/models/Match.js';
 import { calcRunRate, formatOvers } from '../utils/cricket.js';
 
 let client: GoogleGenAI | null = null;
@@ -345,4 +345,124 @@ export async function answerMatchQuestion(matchId: string, question: string): Pr
   }
 
   return deterministicFallbackAnswer(facts, question);
+}
+
+function buildFallbackInningsHighlights(params: {
+  battingTeam: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  runRate: number;
+  topBatter: BatterStat | null;
+  topBowler: BowlerStat | null;
+  boundaries: number;
+}): string[] {
+  const h1 = `${params.battingTeam} finished on ${params.runs}/${params.wickets} in ${params.overs} overs (RR ${params.runRate}).`;
+  const h2 = params.topBatter
+    ? `${params.topBatter.name} led the batting with ${params.topBatter.runs} runs off ${params.topBatter.balls} balls.`
+    : `Steady team batting effort with ${params.boundaries} total boundaries.`;
+  const h3 = params.topBowler
+    ? `${params.topBowler.name} topped the bowling with ${params.topBowler.wickets} wicket(s) for ${params.topBowler.runs} runs.`
+    : `Disciplined bowling display kept the scoring rate at ${params.runRate}.`;
+  return [h1, h2, h3];
+}
+
+export async function generateInningsSummary(
+  matchId: string,
+  cycle: number,
+  innings: 1 | 2
+): Promise<InningsSummary | null> {
+  const match = await Match.findById(matchId).lean();
+  if (!match || match.cycle !== cycle) return null;
+  if (match.inningsSummaries?.some((s) => s.innings === innings)) return null;
+
+  const facts = await computeMatchFacts(matchId);
+  if (!facts) return null;
+
+  const balls = await Ball.find({ matchId, cycle, innings }).sort({ seq: 1 }).lean();
+  if (balls.length === 0) return null;
+
+  const lastBall = balls[balls.length - 1]!;
+  const battingTeamObj = match.teams[innings === 1 ? 0 : 1] ?? match.teams[0];
+  const battingTeam = battingTeamObj.name;
+  const runs = lastBall.scorecard.runs;
+  const wickets = lastBall.scorecard.wickets;
+  const overs = lastBall.scorecard.overs;
+  const runRate = lastBall.scorecard.runRate;
+
+  const inningsBatters = facts.batters.filter((b) => b.innings === innings);
+  const inningsBowlers = facts.bowlers.filter((b) => b.innings === innings);
+  const topBatter = inningsBatters[0] ?? null;
+  const topBowler = inningsBowlers[0] ?? null;
+  const boundaries = balls.filter((b) => b.batterRuns === 4 || b.batterRuns === 6).length;
+
+  let highlights = buildFallbackInningsHighlights({
+    battingTeam,
+    runs,
+    wickets,
+    overs,
+    runRate,
+    topBatter,
+    topBowler,
+    boundaries,
+  });
+
+  const ai = getAiClient();
+  if (ai) {
+    const inningsFacts = {
+      innings,
+      battingTeam,
+      runs,
+      wickets,
+      overs,
+      runRate,
+      boundaries,
+      batters: inningsBatters,
+      bowlers: inningsBowlers,
+    };
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.6-flash',
+        contents: `INNINGS_FACTS:\n${JSON.stringify(inningsFacts)}`,
+        config: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 220,
+          systemInstruction:
+            'You are a cricket match summarizer. Write EXACTLY 3 concise highlight bullet strings (max 18 words each) summarizing this completed innings. ' +
+            'Use ONLY numbers and player names present in INNINGS_FACTS. Never invent stats or players. ' +
+            'Respond ONLY with JSON: {"highlights": ["...", "...", "..."]}.',
+        },
+      });
+      const raw = response.text?.trim();
+      if (raw) {
+        const parsed = JSON.parse(raw) as { highlights?: unknown };
+        if (
+          Array.isArray(parsed.highlights) &&
+          parsed.highlights.length >= 3 &&
+          parsed.highlights.slice(0, 3).every((h) => typeof h === 'string' && h.trim().length > 0)
+        ) {
+          highlights = parsed.highlights.slice(0, 3).map((h) => String(h).trim());
+        }
+      }
+    } catch (err) {
+      console.warn('Gemini innings summary fallback:', err);
+    }
+  }
+
+  const summary: InningsSummary = {
+    innings,
+    battingTeam,
+    runs,
+    wickets,
+    overs,
+    highlights,
+    createdAt: new Date(),
+  };
+
+  await Match.updateOne(
+    { _id: matchId, cycle, 'inningsSummaries.innings': { $ne: innings } },
+    { $push: { inningsSummaries: summary } }
+  );
+
+  return summary;
 }

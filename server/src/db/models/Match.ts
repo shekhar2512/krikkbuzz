@@ -15,6 +15,16 @@ export interface TeamInfo {
   bowlers: string[];
 }
 
+export interface InningsSummary {
+  innings: 1 | 2;
+  battingTeam: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  highlights: string[];
+  createdAt: Date;
+}
+
 export interface IMatch extends Document<string> {
   _id: string;
   title: string;
@@ -27,6 +37,7 @@ export interface IMatch extends Document<string> {
   teams: [TeamInfo, TeamInfo];
   currentScore: ScoreSummary;
   innings1Score: ScoreSummary | null;
+  inningsSummaries: InningsSummary[];
   target: number | null;
   resultText: string | null;
   strikerIndex: number;
@@ -59,6 +70,19 @@ const teamSchema = new Schema<TeamInfo>(
   { _id: false }
 );
 
+const inningsSummarySchema = new Schema<InningsSummary>(
+  {
+    innings: { type: Number, enum: [1, 2], required: true },
+    battingTeam: { type: String, required: true },
+    runs: { type: Number, required: true },
+    wickets: { type: Number, required: true },
+    overs: { type: String, required: true },
+    highlights: [{ type: String, required: true }],
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const matchSchema = new Schema<IMatch>(
   {
     _id: { type: String, required: true },
@@ -72,6 +96,7 @@ const matchSchema = new Schema<IMatch>(
     teams: { type: [teamSchema], required: true },
     currentScore: { type: scoreSchema, default: () => ({}) },
     innings1Score: { type: scoreSchema, default: null },
+    inningsSummaries: { type: [inningsSummarySchema], default: [] },
     target: { type: Number, default: null },
     resultText: { type: String, default: null },
     strikerIndex: { type: Number, default: 0 },
