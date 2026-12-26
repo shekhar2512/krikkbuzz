@@ -64,7 +64,7 @@ export function ChatTab({
   }
 
   return (
-    <section className="flex flex-col h-[520px] rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+    <section className="flex flex-col h-[calc(100dvh-265px)] min-h-[320px] max-h-[540px] rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
       <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
         <div>
           <h2 className="text-sm font-bold text-slate-900">Fan Stand Chat</h2>
@@ -133,12 +133,12 @@ export function ChatTab({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Say something nice about the match..."
-              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
             <button
               type="submit"
               disabled={sending || !text.trim()}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
+              className="shrink-0 px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
             >
               {sending ? '...' : 'Send'}
             </button>

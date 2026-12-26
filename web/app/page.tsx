@@ -33,7 +33,7 @@ type TabKey = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask';
 
 const TABS: { key: TabKey; label: string; shortLabel: string }[] = [
   { key: 'feed', label: 'Live Feed', shortLabel: 'Live' },
-  { key: 'scorecard', label: 'Scorecard & XI', shortLabel: 'Scorecard' },
+  { key: 'scorecard', label: 'Scorecard & XI', shortLabel: 'Score' },
   { key: 'predict', label: 'Predict & Board', shortLabel: 'Predict' },
   { key: 'chat', label: 'Fan Chat', shortLabel: 'Chat' },
   { key: 'ask', label: 'Ask AI', shortLabel: 'Ask AI' },
@@ -380,7 +380,7 @@ export default function MatchCentrePage() {
   const latestBall = balls[0] ?? null;
 
   return (
-    <div className="min-h-screen flex flex-col pb-20 sm:pb-8">
+    <div className="min-h-dvh flex flex-col pb-16 sm:pb-8 overflow-x-hidden">
       <ScoreboardHeader
         match={match}
         scorecard={scorecard}
@@ -447,7 +447,7 @@ export default function MatchCentrePage() {
       </nav>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-4">
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
         <div role="tabpanel" aria-label={TABS.find((t) => t.key === activeTab)?.label}>
           {activeTab === 'feed' && (
             <LiveFeedTab
@@ -506,7 +506,7 @@ export default function MatchCentrePage() {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(t.key)}
-                className={`py-3 text-xs font-bold border-t-2 transition ${
+                className={`py-2.5 text-[11px] font-bold border-t-2 transition ${
                   selected
                     ? 'border-emerald-600 text-emerald-700 bg-emerald-50/50'
                     : 'border-transparent text-slate-500'

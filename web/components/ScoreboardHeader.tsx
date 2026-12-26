@@ -99,12 +99,12 @@ export function ScoreboardHeader({
   }[connectionStatus];
 
   return (
-    <header className="sticky top-0 z-30 bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 text-white shadow-lg border-b border-emerald-800/40">
-      <div className="max-w-3xl mx-auto px-4 py-3">
+    <header className="sticky top-0 z-30 w-full bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 text-white shadow-lg border-b border-emerald-800/40">
+      <div className="max-w-3xl mx-auto px-3 py-2 sm:px-4 sm:py-3">
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-base font-extrabold tracking-tight text-emerald-300">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm sm:text-base font-extrabold tracking-tight text-emerald-300">
               KRIKBUZZ
             </span>
             <span
@@ -180,16 +180,16 @@ export function ScoreboardHeader({
         </div>
 
         {/* Main Score */}
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="text-xs text-slate-300 font-medium truncate">
-              {match?.title ?? 'Loading match...'} · Innings {innings}
+        <div className="flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs text-slate-300 font-medium truncate">
+              {match?.title ?? 'Loading match...'} · Inn {innings}
             </p>
-            <div className="flex items-baseline gap-2.5 mt-0.5" aria-live="polite">
-              <span className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums">
+            <div className="flex items-baseline gap-2 mt-0.5" aria-live="polite">
+              <span className="text-xl sm:text-3xl font-black tracking-tight tabular-nums">
                 {battingTeam} {score ? `${score.runs}/${score.wickets}` : '0/0'}
               </span>
-              <span className="text-sm sm:text-base font-semibold text-emerald-300 tabular-nums">
+              <span className="text-xs sm:text-base font-semibold text-emerald-300 tabular-nums">
                 ({score?.overs ?? '0.0'} ov)
               </span>
             </div>

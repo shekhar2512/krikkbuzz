@@ -171,8 +171,8 @@ export function AskTab({ matchId }: AskTabProps) {
   return (
     <section className="space-y-4">
       <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+          <div className="min-w-0 flex-1">
             <h2 className="text-base font-bold text-slate-900">Ask the Match (Voice + AI)</h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Answers strictly from stored match balls — never invents stats and refuses unrecorded info.
@@ -209,7 +209,7 @@ export function AskTab({ matchId }: AskTabProps) {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder={listening ? 'Listening... speak your question' : 'e.g. Who is the top scorer?'}
-            className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-w-0 flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           <button
             type="button"
@@ -217,7 +217,7 @@ export function AskTab({ matchId }: AskTabProps) {
             disabled={loading}
             aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
             title={speechSupported ? 'Voice Ask the Match' : 'Voice input unsupported in this browser'}
-            className={`px-3 py-2 rounded-lg border text-sm font-bold transition ${
+            className={`shrink-0 px-2.5 sm:px-3 py-2 rounded-lg border text-sm font-bold transition ${
               listening
                 ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
@@ -228,9 +228,9 @@ export function AskTab({ matchId }: AskTabProps) {
           <button
             type="submit"
             disabled={loading || !question.trim()}
-            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
+            className="shrink-0 px-3 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
           >
-            {loading ? 'Thinking...' : 'Ask'}
+            {loading ? '...' : 'Ask'}
           </button>
         </form>
 

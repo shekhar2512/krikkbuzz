@@ -141,7 +141,7 @@ export function PredictTab({
               </select>
             </div>
 
-            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Runs bucket">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2" role="radiogroup" aria-label="Runs bucket">
               {BUCKETS.map((b) => {
                 const active = bucket === b.value;
                 return (
@@ -151,14 +151,14 @@ export function PredictTab({
                     role="radio"
                     aria-checked={active}
                     onClick={() => setBucket(b.value)}
-                    className={`p-2.5 rounded-lg border text-center transition ${
+                    className={`p-2 sm:p-2.5 rounded-lg border text-center transition min-w-0 ${
                       active
                         ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/30'
                         : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                     }`}
                   >
-                    <div className="text-sm font-bold">{b.label}</div>
-                    <div className="text-[11px] text-slate-500">{b.hint}</div>
+                    <div className="text-xs sm:text-sm font-bold">{b.label}</div>
+                    <div className="text-[10px] sm:text-[11px] text-slate-500 truncate">{b.hint}</div>
                   </button>
                 );
               })}
