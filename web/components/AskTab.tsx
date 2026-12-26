@@ -11,6 +11,7 @@ interface QaTurn {
   id: string;
   question: string;
   answer: string;
+  pending?: boolean;
   isError?: boolean;
 }
 
@@ -91,24 +92,32 @@ export function AskTab({ matchId }: AskTabProps) {
     const trimmed = qText.trim();
     if (!trimmed || loading) return;
 
+    const turnId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setLoading(true);
     setQuestion('');
     setVoiceError(null);
+    setHistory((prev) => [
+      { id: turnId, question: trimmed, answer: '', pending: true },
+      ...prev,
+    ]);
+
     try {
       const { answer } = await askMatch(matchId, trimmed);
-      setHistory((prev) => [
-        { id: `${Date.now()}`, question: trimmed, answer },
-        ...prev,
-      ]);
+      setHistory((prev) =>
+        prev.map((item) =>
+          item.id === turnId ? { ...item, answer, pending: false } : item
+        )
+      );
       if (shouldSpeak && speakAnswers) {
         speakText(answer);
       }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to reach AI analyst.';
-      setHistory((prev) => [
-        { id: `${Date.now()}`, question: trimmed, answer: msg, isError: true },
-        ...prev,
-      ]);
+      setHistory((prev) =>
+        prev.map((item) =>
+          item.id === turnId ? { ...item, answer: msg, pending: false, isError: true } : item
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -230,7 +239,7 @@ export function AskTab({ matchId }: AskTabProps) {
             disabled={loading || !question.trim()}
             className="shrink-0 px-3 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
           >
-            {loading ? '...' : 'Ask'}
+            {loading ? 'Sending...' : 'Ask'}
           </button>
         </form>
 
@@ -267,12 +276,14 @@ export function AskTab({ matchId }: AskTabProps) {
               className={`p-4 rounded-xl border ${
                 item.isError
                   ? 'bg-rose-50 border-rose-200'
-                  : 'bg-white border-slate-200'
+                  : item.pending
+                    ? 'bg-emerald-50/50 border-emerald-200'
+                    : 'bg-white border-slate-200'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="text-xs font-bold text-emerald-700">Q: {item.question}</p>
-                {!item.isError && (
+                {!item.isError && !item.pending && (
                   <button
                     type="button"
                     onClick={() => speakText(item.answer)}
@@ -283,9 +294,16 @@ export function AskTab({ matchId }: AskTabProps) {
                   </button>
                 )}
               </div>
-              <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
-                {item.answer}
-              </p>
+              {item.pending ? (
+                <div className="mt-2 flex items-center gap-2 text-xs font-medium text-emerald-700">
+                  <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-emerald-600 border-t-transparent animate-spin" />
+                  <span>Sending to AI analyst...</span>
+                </div>
+              ) : (
+                <p className="mt-1.5 text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                  {item.answer}
+                </p>
+              )}
             </article>
           ))}
         </div>
