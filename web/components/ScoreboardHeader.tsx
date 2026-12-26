@@ -1,0 +1,210 @@
+'use client';
+
+import type { ConnectionStatus } from '@/hooks/useMatchSocket';
+import type { AuthUser, BallEvent, MatchInfo } from '@/lib/types';
+
+interface ScoreboardHeaderProps {
+  match: MatchInfo | null;
+  latestBall: BallEvent | null;
+  recentBalls: BallEvent[];
+  connectionStatus: ConnectionStatus;
+  user: AuthUser | null;
+  onOpenAuth: () => void;
+  onLogout: () => void;
+  onSimulateStep: () => void;
+  onTogglePause: () => void;
+  simulating: boolean;
+}
+
+function getBallBadgeStyle(ball: BallEvent): { label: string; className: string } {
+  if (ball.isWicket) {
+    return { label: 'W', className: 'bg-rose-500 text-white border-rose-400' };
+  }
+  if (ball.extraType === 'wide') {
+    return { label: `${ball.runs}Wd`, className: 'bg-purple-500/30 text-purple-100 border-purple-400/50' };
+  }
+  if (ball.extraType === 'no_ball') {
+    return { label: `${ball.runs}Nb`, className: 'bg-purple-500/30 text-purple-100 border-purple-400/50' };
+  }
+  if (ball.batterRuns === 6) {
+    return { label: '6', className: 'bg-amber-400 text-slate-950 border-amber-300 font-bold' };
+  }
+  if (ball.batterRuns === 4) {
+    return { label: '4', className: 'bg-sky-400 text-slate-950 border-sky-300 font-bold' };
+  }
+  if (ball.runs === 0) {
+    return { label: '•', className: 'bg-slate-700/80 text-slate-300 border-slate-600' };
+  }
+  return { label: String(ball.runs), className: 'bg-emerald-700/70 text-emerald-50 border-emerald-500/40' };
+}
+
+export function ScoreboardHeader({
+  match,
+  latestBall,
+  recentBalls,
+  connectionStatus,
+  user,
+  onOpenAuth,
+  onLogout,
+  onSimulateStep,
+  onTogglePause,
+  simulating,
+}: ScoreboardHeaderProps) {
+  const score = latestBall?.scorecard ?? match?.currentScore;
+  const battingTeam =
+    latestBall?.scorecard?.battingTeam ??
+    (match ? match.teams[match.battingTeamIndex]?.shortName : 'MUM');
+  const bowlingTeam =
+    latestBall?.scorecard?.bowlingTeam ??
+    (match ? match.teams[match.battingTeamIndex === 0 ? 1 : 0]?.shortName : 'BLR');
+  const target = latestBall?.scorecard?.target ?? match?.target ?? null;
+  const resultText = latestBall?.scorecard?.resultText ?? match?.resultText ?? null;
+  const innings = latestBall?.scorecard?.innings ?? match?.currentInnings ?? 1;
+
+  const statusPill = {
+    live: { text: 'LIVE', dot: 'bg-emerald-400 animate-pulse', bg: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' },
+    connecting: { text: 'CONNECTING', dot: 'bg-amber-400 animate-pulse', bg: 'bg-amber-500/20 text-amber-200 border-amber-400/30' },
+    reconnecting: { text: 'RECONNECTING', dot: 'bg-amber-400 animate-ping', bg: 'bg-amber-500/20 text-amber-200 border-amber-400/30' },
+    error: { text: 'RETRYING', dot: 'bg-rose-400', bg: 'bg-rose-500/20 text-rose-200 border-rose-400/30' },
+  }[connectionStatus];
+
+  return (
+    <header className="sticky top-0 z-30 bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 text-white shadow-lg border-b border-emerald-800/40">
+      <div className="max-w-3xl mx-auto px-4 py-3">
+        {/* Top bar */}
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base font-extrabold tracking-tight text-emerald-300">
+              KRIKBUZZ
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPill.bg}`}
+              aria-label={`Connection status: ${statusPill.text}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${statusPill.dot}`} />
+              {statusPill.text}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {user?.role === 'admin' && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onSimulateStep}
+                  disabled={simulating}
+                  className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition disabled:opacity-50"
+                >
+                  {simulating ? '...' : '+1 Ball'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onTogglePause}
+                  className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700"
+                >
+                  {match?.paused ? 'Resume' : 'Pause'}
+                </button>
+              </div>
+            )}
+
+            {user ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden sm:inline text-xs text-emerald-200 font-medium truncate max-w-[120px]">
+                  {user.name} {user.role === 'admin' ? '(Admin)' : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="px-2.5 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 focus-visible:outline-2 focus-visible:outline-emerald-400"
+                >
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="px-3 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition focus-visible:outline-2 focus-visible:outline-white"
+              >
+                Sign in
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Main Score */}
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <p className="text-xs text-slate-300 font-medium truncate">
+              {match?.title ?? 'Loading match...'} · Innings {innings}
+            </p>
+            <div className="flex items-baseline gap-2.5 mt-0.5" aria-live="polite">
+              <span className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums">
+                {battingTeam} {score ? `${score.runs}/${score.wickets}` : '0/0'}
+              </span>
+              <span className="text-sm sm:text-base font-semibold text-emerald-300 tabular-nums">
+                ({score?.overs ?? '0.0'} ov)
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right text-xs text-slate-300 space-y-0.5 shrink-0">
+            <div>
+              CRR:{' '}
+              <span className="font-bold text-white tabular-nums">
+                {score?.runRate?.toFixed(2) ?? '0.00'}
+              </span>
+            </div>
+            {target !== null && (
+              <div className="text-amber-300 font-semibold tabular-nums">
+                Target: {target} (Need {Math.max(0, target - (score?.runs ?? 0))})
+              </div>
+            )}
+            {!target && match?.innings1Score && (
+              <div>1st Inn: {match.innings1Score.runs}/{match.innings1Score.wickets}</div>
+            )}
+            {!target && !match?.innings1Score && (
+              <div className="text-slate-400">vs {bowlingTeam}</div>
+            )}
+          </div>
+        </div>
+
+        {resultText && (
+          <div className="mt-2 px-2.5 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">
+            {resultText}
+          </div>
+        )}
+
+        {/* Active players + last 6 balls */}
+        <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-slate-300 truncate">
+            {latestBall ? (
+              <>
+                <span className="text-white font-semibold">{latestBall.batter}*</span>
+                <span className="mx-1.5 text-slate-500">|</span>
+                <span>{latestBall.bowler}</span>
+              </>
+            ) : (
+              <span>Waiting for first ball...</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1" aria-label="Last 6 deliveries">
+            {recentBalls.slice(0, 6).reverse().map((b) => {
+              const badge = getBallBadgeStyle(b);
+              return (
+                <span
+                  key={b.seq}
+                  className={`inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-full text-[11px] border tabular-nums ${badge.className}`}
+                  title={`Over ${b.over}.${b.ballInOver}: ${b.commentary}`}
+                >
+                  {badge.label}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
