@@ -7,7 +7,12 @@ import { generateBallCommentary, generateInningsSummary } from './services/ai.se
 import { seedAdminUser } from './services/auth.service.js';
 import { scoreOverPredictions } from './services/prediction.service.js';
 import { onBallRecorded, startDemoSimulator } from './services/simulator.service.js';
-import { attachWebSocketHub, broadcastBall, broadcastMatchEvent } from './services/wsHub.js';
+import {
+  attachWebSocketHub,
+  broadcastBall,
+  broadcastMatchEvent,
+  getConnectedClientCount,
+} from './services/wsHub.js';
 
 async function main() {
   await connectDB();
@@ -20,23 +25,25 @@ async function main() {
   onBallRecorded(async ({ ball, overCompleted, inningsEnded, completedOverNumber, completedInnings, completedCycle }) => {
     broadcastBall(ball);
 
-    // Non-blocking AI commentary enrichment (M6a)
-    void (async () => {
-      try {
-        const aiCommentary = await generateBallCommentary(ball);
-        if (aiCommentary && aiCommentary !== ball.commentary) {
-          await Ball.updateOne({ _id: ball._id }, { commentary: aiCommentary });
-          broadcastMatchEvent(ball.matchId, {
-            type: 'commentary_update',
-            matchId: ball.matchId,
-            seq: ball.seq,
-            commentary: aiCommentary,
-          });
+    // Non-blocking AI commentary enrichment (M6a) — only call Gemini when fans are connected to conserve free-tier quota
+    if (getConnectedClientCount(ball.matchId) > 0) {
+      void (async () => {
+        try {
+          const aiCommentary = await generateBallCommentary(ball);
+          if (aiCommentary && aiCommentary !== ball.commentary) {
+            await Ball.updateOne({ _id: ball._id }, { commentary: aiCommentary });
+            broadcastMatchEvent(ball.matchId, {
+              type: 'commentary_update',
+              matchId: ball.matchId,
+              seq: ball.seq,
+              commentary: aiCommentary,
+            });
+          }
+        } catch (err) {
+          console.warn('Async commentary update failed:', err);
         }
-      } catch (err) {
-        console.warn('Async commentary update failed:', err);
-      }
-    })();
+      })();
+    }
 
     if (overCompleted) {
       const scored = await scoreOverPredictions({
